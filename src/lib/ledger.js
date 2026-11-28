@@ -91,6 +91,9 @@ export const inWalletCur = (w, d, amt, rate) => {
   return dc === "USD" ? amt * r : amt / r;
 };
 
+// The wallet a payment method takes money from: the first wallet that lists it (the one the add form names).
+export const ownerOf = (method, wallets) => (wallets || []).find((x) => (x.methods || []).includes(method)) || null;
+
 // Every move that changed wallet `w` since its balance was set, newest first.
 // data = { expenses, debts, transfers, wallets }; names = { cat(id) -> name } only used for the label.
 export function walletMoves(w, data, rate, catName = (id) => id) {
@@ -98,7 +101,7 @@ export function walletMoves(w, data, rate, catName = (id) => id) {
   // A payment method belongs to the first wallet that lists it (the one the add form names), so two wallets
   // sharing a method never both take the same expense off.
   const owns = (e) => {
-    const first = (data.wallets || []).find((x) => x.methods.includes(e.method));
+    const first = ownerOf(e.method, data.wallets);
     return first ? first.id === w.id : w.methods.includes(e.method);
   };
   data.expenses.forEach((e) => {
@@ -121,6 +124,24 @@ export function walletMoves(w, data, rate, catName = (id) => id) {
 }
 
 export const walletBalance = (w, data, rate) => round2(w.balance + walletMoves(w, data, rate).reduce((a, m) => a + m.amt, 0));
+
+// A spend that would take a wallet below zero. null = fine. Income never, a method with no wallet never,
+// and an entry dated before the wallet's balance was set never (it is already inside that balance).
+// editId: the entry being edited is left out first, so its old amount is not counted twice. An edit that does not
+// take more out than before (a new reason, a smaller amount) is never blocked, even on a wallet that is already below zero.
+export function spendProblem(e, data, rate, editId) {
+  if (!e || isInc(e)) return null;
+  const w = ownerOf(e.method, data.wallets);
+  if (!w || !afterSet(w, e.date, e.createdAt)) return null;
+  const all = { ...data, expenses: data.expenses || [], debts: data.debts || [], transfers: data.transfers || [] };
+  const rest = { ...all, expenses: all.expenses.filter((x) => !editId || x.id !== editId) };
+  const have = walletBalance(w, rest, rate);
+  const need = round2(wCur(w) === "USD" ? Number(e.usd) || 0 : Number(e.rmb) || 0);
+  const after = round2(have - need);
+  if (after >= 0) return null;
+  if (editId && after >= walletBalance(w, all, rate)) return null;
+  return { wallet: w, have, need };
+}
 
 // What a wallet held at the end of a day. null for a day before its balance was set: that is not known, so it is never guessed.
 export function walletBalanceOn(w, data, rate, iso) {

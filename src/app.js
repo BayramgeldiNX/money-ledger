@@ -17,7 +17,7 @@ import { openStore, browserStorage } from "./store.js";
 import { KIND_LABEL, normalizeConfig, intlStart, isBlankAccount, withTaxSections } from "./lib/config.js";
 import { hasTaxTip, TAX_CAT, TAX_REASONS, pctOf, mealTotal, mealParts, taxMonth, taxYear, taxEntries } from "./lib/tip.js";
 import { uid } from "./lib/ids.js";
-import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, afterSet, moneyOn, walletBalanceOn, walletMoves as walletMovesOf, inWalletCur as inWalletCurOf, wToRmb as wToRmbOf, cleanExpenses, cleanDebts, cleanTransfers, backupProblem, settingsToSave, withRealRate } from "./lib/ledger.js";
+import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, afterSet, spendProblem, moneyOn, walletBalanceOn, walletMoves as walletMovesOf, inWalletCur as inWalletCurOf, wToRmb as wToRmbOf, cleanExpenses, cleanDebts, cleanTransfers, backupProblem, settingsToSave, withRealRate } from "./lib/ledger.js";
 
 (function () {
   "use strict";
@@ -576,6 +576,8 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
     const rate = state.config.rate, { currency: cur, amount } = repeatOf(src);
     const e = buildEntry({ date: todayISO(), amount, currency: cur, rate, cat: src.cat, kind: src.kind || catById(src.cat).kind, reason: src.reason,
       method: src.method && (!isIntl() || allMethods().includes(src.method)) ? src.method : state.form.method, createdAt: Date.now(), rateGuess: isRateGuess() });
+    const short = spendProblem(e, walletData(), rate, null);
+    if (short) { toast(shortText(short), true); return; }
     if (btn) btn.disabled = true;
     try {
       const id = await store.add(e);
@@ -1134,6 +1136,8 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
       createdAt: existing && existing.createdAt ? existing.createdAt : Date.now(),
       bill: !!(existing && existing.bill), billId: existing && existing.billId, rateGuess: isRateGuess(existing)
     });
+    const short = spendProblem(e, walletData(), state.config.rate, existing ? existing.id : null);
+    if (short) { msg.textContent = shortText(short); shakeAmount(); return; }
     const btn = $("f-submit"); btn.disabled = true;
     try {
       if (existing) { await store.update(existing.id, e); await savedCheck(btn); state.justAdded = existing.id; closeSheet(); toast("Changes saved"); }
@@ -1988,9 +1992,12 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
   const statsFor = (key) => statsOf(state.expenses, key);
   const wToRmb = (w, n) => wToRmbOf(w, n, state.config.rate);
   const inWalletCur = (w, d, amt) => inWalletCurOf(w, d, amt, state.config.rate);
-  const walletMoves = (w) => walletMovesOf(w, { expenses: state.expenses, debts: state.debts, transfers: state.transfers, wallets: state.config.wallets || [] }, state.config.rate, (id) => catById(id).name);
+  const walletData = () => ({ expenses: state.expenses, debts: state.debts, transfers: state.transfers, wallets: state.config.wallets || [] });
+  const walletMoves = (w) => walletMovesOf(w, walletData(), state.config.rate, (id) => catById(id).name);
   // what a wallet holds today: something dated in the future has not happened yet, so it counts from its own date
-  const walletBalance = (w) => { const b = walletBalanceOn(w, { expenses: state.expenses, debts: state.debts, transfers: state.transfers, wallets: state.config.wallets || [] }, state.config.rate, todayISO()); return b == null ? w.balance : b; };
+  const walletBalance = (w) => { const b = walletBalanceOn(w, walletData(), state.config.rate, todayISO()); return b == null ? w.balance : b; };
+  // a spend the wallet cannot cover (spendProblem) is not saved; this says why
+  const shortText = (p) => "Not enough in " + p.wallet.name + ": " + wMoney(p.wallet, p.have) + " left. Pick another way to pay, or fix the balance in Wallets.";
   async function saveWallets(wallets, msg) {
     try { await store.saveConfig({ ...state.config, wallets }); state.config = normalizeConfig({ ...state.config, wallets }); if (msg) toast(msg); renderAll(true); return true; }
     catch (e) { toast("Could not save. Try again.", true); return false; }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { statsOf, afterSet, walletBalance, walletMoves } from "../src/lib/ledger.js";
+import { statsOf, afterSet, walletBalance, walletMoves, spendProblem, ownerOf } from "../src/lib/ledger.js";
 
 const RATE = 6.7;
 const at = (iso, hh = 12) => new Date(iso + "T" + String(hh).padStart(2, "0") + ":00:00").getTime();
@@ -95,5 +95,56 @@ describe("transfers, debts and dollar wallets", () => {
     const moves = walletMoves(cash, data, RATE, () => "Food");
     expect(moves).toHaveLength(1);
     expect(moves[0]).toMatchObject({ label: "Food", amt: -20 });
+  });
+});
+
+describe("spendProblem", () => {
+  const wal = (o) => ({ id: "alipay", name: "Alipay", icon: "wallet", color: "#1677ff", methods: ["Alipay"], currency: "RMB", balance: 5, setAt: at("2026-11-01"), ...o });
+  const data = (wallets, expenses = []) => ({ wallets, expenses, debts: [], transfers: [] });
+  const spend = (o) => exp({ id: "n", date: "2026-11-10", createdAt: at("2026-11-10"), rmb: 8, ...o });
+
+  it("refuses a spend bigger than the wallet", () => {
+    const p = spendProblem(spend({ rmb: 8 }), data([wal()]), RATE);
+    expect(p).toMatchObject({ have: 5, need: 8 });
+    expect(p.wallet.id).toBe("alipay");
+  });
+  it("allows exactly what is there, and other wallets with enough", () => {
+    expect(spendProblem(spend({ rmb: 5 }), data([wal()]), RATE)).toBeNull();
+    const m = wal({ id: "mc", name: "Mastercard", methods: ["Mastercard"], balance: 10 });
+    expect(spendProblem(spend({ rmb: 8, method: "Mastercard" }), data([wal(), m]), RATE)).toBeNull();
+  });
+  it("never blocks income, a method with no wallet, or an entry before the balance was set", () => {
+    expect(spendProblem(spend({ rmb: 999, type: "income", kind: "income" }), data([wal()]), RATE)).toBeNull();
+    expect(spendProblem(spend({ rmb: 999, method: "Cash" }), data([wal()]), RATE)).toBeNull();
+    expect(spendProblem(spend({ rmb: 999, date: "2026-10-20", createdAt: at("2026-10-20") }), data([wal()]), RATE)).toBeNull();
+  });
+  it("counts a dollar wallet in dollars", () => {
+    const w = wal({ currency: "USD", balance: 2 });
+    expect(spendProblem(spend({ usd: 3, rmb: 20.1 }), data([w]), RATE)).toMatchObject({ have: 2, need: 3 });
+  });
+  it("leaves the edited entry out so it is not counted twice", () => {
+    const old = spend({ id: "a", rmb: 4 });
+    const d = data([wal()], [old]);
+    expect(spendProblem({ ...old, rmb: 5 }, d, RATE, "a")).toBeNull();
+    expect(spendProblem({ ...old, rmb: 6 }, d, RATE, "a")).toMatchObject({ have: 5 });
+  });
+  it("an edit that takes no more out is fine on a wallet already below zero", () => {
+    const old = spend({ id: "a", rmb: 8 }); // Alipay ¥5 − ¥8 = −¥3, from before this rule
+    const d = data([wal()], [old]);
+    expect(spendProblem({ ...old, reason: "Lunch" }, d, RATE, "a")).toBeNull();
+    expect(spendProblem({ ...old, rmb: 7 }, d, RATE, "a")).toBeNull();
+    expect(spendProblem({ ...old, rmb: 9 }, d, RATE, "a")).toMatchObject({ have: 5, need: 9 });
+    expect(spendProblem(spend({ rmb: 1 }), d, RATE)).not.toBeNull(); // a new spend from it is still refused
+  });
+  it("keeps decimals exact", () => {
+    const w = wal({ balance: 12.8 });
+    expect(spendProblem(spend({ rmb: 12.8 }), data([w]), RATE)).toBeNull();
+    expect(spendProblem(spend({ rmb: 12.81 }), data([w]), RATE)).not.toBeNull();
+  });
+  it("ownerOf: the first wallet listing the method wins", () => {
+    const a = wal({ id: "a", methods: ["Card"] }), b = wal({ id: "b", methods: ["Card", "Alipay"] });
+    expect(ownerOf("Card", [a, b]).id).toBe("a");
+    expect(ownerOf("Alipay", [a, b]).id).toBe("b");
+    expect(ownerOf("Cash", [a, b])).toBeNull();
   });
 });
