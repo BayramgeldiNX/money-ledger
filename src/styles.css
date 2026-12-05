@@ -1166,3 +1166,8 @@ select.input { padding-right: 34px; background-image: url("data:image/svg+xml,%3
   .toast { bottom: calc(149px + env(safe-area-inset-bottom, 0px)); }
   #f-amount, #d-amount { font-size: 48px; }
 }
+
+/* Report → Month (Chinese mode): every income with its date, under the income sections */
+.inc-dates { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.inc-dates .head h2 { font-size: 15px; }
+.inc-dates .entries { margin-top: 6px; }

@@ -26,6 +26,12 @@ export function monthPace({ expenses, key, today, flexSoFar, spent }) {
   return { daysElapsed, perDay, daysLeft, projected: daysLeft > 0 ? spent + perDay * daysLeft : null };
 }
 
+// Income in the order it came in: by date, then by when it was added
+export const incomeByDate = (incList) => incList.slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0)));
+
+// The `n` biggest spends, biggest first (an equal amount keeps the earlier date first)
+export const biggestSpends = (list, n) => list.slice().sort((a, b) => R(b) - R(a) || (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).slice(0, n);
+
 // Totals for a run of days from `start` (a week, or one day when len is 1): spent, income, saved, per section and per day.
 export function weekStats(expenses, start, len) {
   const days = Array.from({ length: len || 7 }, (_, i) => addDays(start, i)), set = new Set(days);
