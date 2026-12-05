@@ -11,7 +11,7 @@ import { pad, isoOf, shiftMonth, daysIn, mondayOf, addDays, saneDate } from "./l
 import { setMode, isIntl, modeFor, curDefault, mainOf, formAmount, repeatOf, laterAmount, methods as modeMethods, defaultMethod as modeDefaultMethod, typedText as modeTypedText } from "./lib/mode.js";
 import { buildEntry, billEntry, isRateGuess as rateGuessOf, ratesToFix, balanceTime as balanceTimeOf, paidOf, leftOf, applyPayment, buildDebt, convertAmount, transferProblem, buildTransfer } from "./lib/records.js";
 import { limEntries as limEntriesOf, limSpent as limSpentOf, limStatus, anyOver, laterDue, entryWarning, foodOn as foodOnOf, foodKept } from "./lib/limits.js";
-import { firstEntryDate, daysSoFar, pctChange, isSamePct, monthPace, weekStats as weekStatsOf } from "./lib/report.js";
+import { firstEntryDate, daysSoFar, pctChange, isSamePct, monthPace, weekStats as weekStatsOf, incomeByDate, biggestSpends } from "./lib/report.js";
 import { buildBackup, newEntryCount, planRestore, applyRestorePlan } from "./lib/backup.js";
 import { openStore, browserStorage } from "./store.js";
 import { KIND_LABEL, normalizeConfig, intlStart, isBlankAccount, withTaxSections } from "./lib/config.js";
@@ -1925,7 +1925,9 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
       html += '<div class="card stack"><div class="head"><h2>Income vs spending</h2></div><div class="flow">' +
         cell("Income", s.inc, s.incU, "inc") + cell("Spent", s.rmb, s.usd, "out-amt") + cell("Saved", s.saved, s.savedU) + cell("Left", s.left, s.leftU, s.left < 0 ? "up" : "") + "</div>" +
         (s.inc > 0 ? '<div class="rate-line">Savings rate <span class="' + (rate >= 20 ? "down" : "up") + '" style="font-weight:800">' + rate + '%</span> <span class="muted">(saved + left, out of income). Aim for 20% or more.</span></div>' +
-          "<div>" + Object.entries(s.byInc).sort((a, b) => b[1].rmb - a[1].rmb).map(([cid, v]) => { const c = catById(cid); return '<div class="yrow">' + tile(c, "tile sm") + '<span class="name">' + esc(c.name) + "<small>" + esc(reasonsFor(v.items).filter((r) => r.label !== NO_REASON).slice(0, 2).map((r) => r.label).join(", ") || nOf(v.count, "entry", "entries")) + '</small></span><span class="pct">' + pct(v.rmb, s.inc) + '%</span><span class="amt inc-amt">+' + rmb0(v.rmb) + '<small class="usd">' + usd0(v.usd) + "</small></span></div>"; }).join("") + "</div>"
+          "<div>" + Object.entries(s.byInc).sort((a, b) => b[1].rmb - a[1].rmb).map(([cid, v]) => { const c = catById(cid); return '<div class="yrow">' + tile(c, "tile sm") + '<span class="name">' + esc(c.name) + "<small>" + esc(reasonsFor(v.items).filter((r) => r.label !== NO_REASON).slice(0, 2).map((r) => r.label).join(", ") || nOf(v.count, "entry", "entries")) + '</small></span><span class="pct">' + pct(v.rmb, s.inc) + '%</span><span class="amt inc-amt">+' + rmb0(v.rmb) + '<small class="usd">' + usd0(v.usd) + "</small></span></div>"; }).join("") + "</div>" +
+          // Chinese mode: every income with its date and amount, in the order it came in
+          (isIntl() ? "" : '<div class="inc-dates"><div class="head"><h2>When money came in</h2><span class="hint">' + nOf(s.incList.length, "time", "times") + '</span></div><div class="entries">' + incomeByDate(s.incList).map((e) => entryHTML(e, "week")).join("") + "</div></div>")
           : '<p class="hint" style="margin:0">Add income with the + button to see what is left and your savings rate.</p>') + "</div>";
     }
     html += '<div class="card stmt-card"><div style="min-width:0"><h2 style="font-size:17px;font-weight:800">Monthly statement</h2><p class="hint" style="margin:2px 0 0">A clean PDF of ' + esc(monthName(key, { month: "long" })) + ": where money came from, where it went, debts and every entry. Print it, share it or save it to Files.</p></div>" +
@@ -1951,8 +1953,9 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
       ["need", "want", "save"].map((k) => (kb[k] > 0 ? '<div class="k-' + k + '" style="width:' + Math.min(kp(kb[k]), 100) + '%"></div>' : "")).join("") + "</div>" +
       '<div class="split-legend">' + [["need", "Needs", "≤50%"], ["want", "Wants", "≤30%"], ["save", "Savings", "≥20%"]].map(([k, l, t]) =>
         '<div><div class="lbl"><span class="dot k-' + k + '"></span>' + l + '</div><div class="val">' + Math.round(kp(kb[k])) + '%</div><div class="tgt">' + rmb0(kb[k]) + (inc > 0 ? " · goal " + t : "") + "</div></div>").join("") + "</div></div>";
-    const big = s.list.slice().sort((a, b) => R(b) - R(a)).slice(0, 3);
-    html += '<div class="card"><div class="head"><h2>Biggest 3</h2></div><div class="entries" style="margin-top:6px">' + big.map(entryHTML).join("") + "</div></div></div></div>";
+    // Chinese mode: the 10 most expensive things, each with its date; International keeps the Biggest 3
+    const topN = isIntl() ? 3 : 10, big = biggestSpends(s.list, topN);
+    html += '<div class="card" id="r-biggest"><div class="head"><h2>' + (isIntl() ? "Biggest 3" : "Top " + big.length + " spends") + '</h2>' + (isIntl() ? "" : '<span class="hint">most expensive first</span>') + '</div><div class="entries" style="margin-top:6px">' + big.map((e) => (isIntl() ? entryHTML(e) : entryHTML(e, "week"))).join("") + "</div></div></div></div>";
     html += taxLineHTML(key) + patternsHTML(key, s);
     el.innerHTML = toggle + html;
     bindEntries(el);

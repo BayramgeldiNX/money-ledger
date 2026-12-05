@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { firstEntryDate, daysSoFar, pctChange, isSamePct, monthPace, weekStats } from "../src/lib/report.js";
+import { firstEntryDate, daysSoFar, pctChange, isSamePct, monthPace, weekStats, incomeByDate, biggestSpends } from "../src/lib/report.js";
 import { statsOf } from "../src/lib/ledger.js";
 import { setMainCur } from "../src/lib/format.js";
 
@@ -75,5 +75,24 @@ describe("week and day stats", () => {
   it("measures in main money: dollars in International", () => {
     setMainCur("USD");
     expect(weekStats(list, "2026-11-09", 1).spent).toBeCloseTo(70 / 6.7);
+  });
+});
+
+describe("month report lists", () => {
+  it("income in date order, same day by when it was added", () => {
+    const inc = [e("b", "2026-11-20", "salary", 5000, { type: "income", createdAt: 2 }), e("a", "2026-11-03", "gift", 200, { type: "income" }), e("c", "2026-11-20", "side", 300.5, { type: "income", createdAt: 1 })];
+    expect(incomeByDate(inc).map((x) => x.id)).toEqual(["a", "c", "b"]);
+    expect(inc.map((x) => x.id)).toEqual(["b", "a", "c"]); // the original list is not changed
+  });
+  it("the 10 biggest spends, biggest first, decimals kept", () => {
+    const list = Array.from({ length: 12 }, (_, i) => e("s" + i, "2026-11-" + String(i + 1).padStart(2, "0"), "food", i + 0.8));
+    const top = biggestSpends(list, 10);
+    expect(top.length).toBe(10);
+    expect(top[0].rmb).toBe(11.8);
+    expect(top[9].rmb).toBe(2.8);
+    expect(biggestSpends(list.slice(0, 3), 10).length).toBe(3);
+  });
+  it("equal amounts keep the earlier date first", () => {
+    expect(biggestSpends([e("late", "2026-11-09", "x", 50), e("early", "2026-11-02", "x", 50)], 10).map((x) => x.id)).toEqual(["early", "late"]);
   });
 });
