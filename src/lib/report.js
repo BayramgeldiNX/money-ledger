@@ -1,6 +1,6 @@
 // The numbers behind the Report screens, free of HTML so they can be tested.
 // The screens in app.js only format what this returns. Money is main money (R / U).
-import { R, U, isInc, isSave } from "./ledger.js";
+import { R, U, isInc, isSave, isBiz } from "./ledger.js";
 import { daysIn, addDays } from "./dates.js";
 
 // the first day anything was logged ("" when nothing was)
@@ -26,12 +26,13 @@ export function monthPace({ expenses, key, today, flexSoFar, spent }) {
   return { daysElapsed, perDay, daysLeft, projected: daysLeft > 0 ? spent + perDay * daysLeft : null };
 }
 
-// Totals for a run of days from `start` (a week, or one day when len is 1): spent, income, saved, per section and per day.
+// Personal totals for a run of days from `start` (a week, or one day when len is 1): spent, income, saved, per section and per day.
+// Business entries are left out (they have their own numbers).
 export function weekStats(expenses, start, len) {
   const days = Array.from({ length: len || 7 }, (_, i) => addDays(start, i)), set = new Set(days);
   const st = { days, spent: 0, spentU: 0, inc: 0, saved: 0, byCat: Object.create(null), byDay: {}, list: [], count: 0 };
   expenses.forEach((e) => {
-    if (!set.has(e.date)) return;
+    if (!set.has(e.date) || isBiz(e)) return;
     st.count++;
     if (isInc(e)) { st.inc += R(e); return; }
     if (isSave(e)) { st.saved += R(e); return; }

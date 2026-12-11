@@ -14,6 +14,9 @@ Firebase project `money-91f6a` (email/password sign-in, Firestore, rules in `fir
   Rate: ¥6.70 = $1 (editable in Settings). Whole numbers show no decimals; others show two.
 - **Money rules** (in `src/lib/ledger.js`, tested):
   - Left = income − spent − saved. Savings count as saved, not spent. Debts never touch monthly totals.
+  - **Business** entries (`biz: true`, Personal/Business switch on the add form) are kept apart: never in personal totals
+    (Left, spent, limits, food, Day/Week/Month reports), only in their own numbers (`bizStatsOf`, `statsOf().biz`: income, spent, profit).
+    They still move their wallet. Home has a Personal | Business switch (shown once a business entry exists); Report → Month has a Business card.
   - A wallet changes only for things dated after its balance was set (`afterSet`). Dollar wallets keep dollars;
     a move between ¥ and $ wallets stores the amount the owner really received (`amountTo`).
 - **Defaults:** new entries start on ¥ and **Alipay**. Every entry starts in yuan. (Chinese mode; see Modes.)
@@ -53,7 +56,7 @@ Firebase project `money-91f6a` (email/password sign-in, Firestore, rules in `fir
 - `design/`: icon artwork + `make-icons.ps1`. `scripts/gen-icons.mjs` builds `public/` icons from it (`npm run gen:icons`).
 
 ## Data model (collections in the Artifact; same shape for Firestore)
-- `expenses/{id}`: `{ date, amount, currency, rate, usd, rmb, cat, kind (need|want|save|income), type?: "income", reason, method, note, createdAt, bill?, billId?, rateGuess?, tax?, tip? }` (`tax`/`tip`: International meals only, same currency as `amount`, which is the total incl. both) (`rateGuess`: saved before this device had the settings; `fixGuessedRates` in `app.js` corrects it, also on `debts`, and removes the mark)
+- `expenses/{id}`: `{ date, amount, currency, rate, usd, rmb, cat, kind (need|want|save|income), type?: "income", reason, method, note, createdAt, bill?, billId?, rateGuess?, tax?, tip?, biz? }` (`tax`/`tip`: International meals only, same currency as `amount`, which is the total incl. both) (`rateGuess`: saved before this device had the settings; `fixGuessedRates` in `app.js` corrects it, also on `debts`, and removes the mark)
 - `config/main`: `{ rate, rateSetAt, foodLimit, foodCats, categories[], incomeCats[], wallets[], bills[], limits[], later[], lastBackupAt, salesTaxPct }` (`salesTaxPct`: International, fills meal tax; International accounts also get the `taxes` and `tax_refund` sections via `withTaxSections`)
   - wallet `{ id, name, icon, color, methods[], currency, balance, setAt }`; limit `{ id, name, cats[], amount, period: week|month }`;
     waiting-list item `{ id, reason, amount, currency, cat, method, addedAt, forMonth }`.

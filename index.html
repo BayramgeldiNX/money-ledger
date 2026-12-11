@@ -45,6 +45,12 @@
 
   <!-- HOME -->
   <section id="v-home">
+    <div class="scope-bar on-bg" id="home-scope" hidden>
+      <div class="seg" role="group" aria-label="Personal or business money">
+        <button type="button" data-scope="personal" aria-pressed="true">Personal</button>
+        <button type="button" data-scope="business" aria-pressed="false">Business</button>
+      </div>
+    </div>
     <div class="card flat summary" id="summary"></div>
 
     <div class="toolbar on-bg">
@@ -193,6 +199,13 @@
     <div class="seg type-seg" id="f-type" role="group" aria-label="Expense or income">
       <button type="button" data-type="expense" aria-pressed="true">Expense</button>
       <button type="button" data-type="income" aria-pressed="false">Income</button>
+    </div>
+    <div class="scope-row">
+      <div class="seg scope-seg" id="f-scope" role="group" aria-label="Personal or business">
+        <button type="button" data-scope="personal" aria-pressed="true">Personal</button>
+        <button type="button" data-scope="business" aria-pressed="false">Business</button>
+      </div>
+      <span class="hint" id="f-scope-hint" role="status"></span>
     </div>
     <div class="amount-line">
       <div class="cur-toggle" role="group" aria-label="Currency">

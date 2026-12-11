@@ -602,6 +602,14 @@ main { padding-block: 0 110px; }
 .type-seg { display: flex; }
 .type-seg button { flex: 1; }
 .type-seg button[data-type="income"][aria-pressed="true"] { background: var(--good); color: #fff; }
+/* Personal | Business: business money is kept apart (form switch, Home switch, Report card) */
+.scope-bar { display: flex; justify-content: center; margin-bottom: 12px; }
+.scope-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.scope-row .hint { font-size: 12.5px; }
+.biz-split { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); }
+.biz-split b { font-weight: 700; }
+.flow.biz-flow { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.biz-tag { color: var(--accent); font-weight: 700; }
 .inc-amt { color: var(--good); }
 .out-amt, .sum-line b.out-amt, .day-head .t b.out-amt { color: var(--bad); }
 .day-head .t b.inc-amt { color: var(--good); }

@@ -1,6 +1,8 @@
 // The money rules, free of any screen code so they can be tested.
 //   An entry is income, savings (counts as saved, not spent) or spending.
 //   Left = income - spent - saved.
+//   A business entry (biz: true) is kept apart: it never counts in personal totals (left, spent, limits, food),
+//   only in the business numbers. It still moves its wallet, because the money really came in or went out.
 //   A wallet changes only for things that happened AFTER the balance was set.
 import { round2, mainCur } from "./format.js";
 import { isoOf } from "./dates.js";
@@ -8,9 +10,13 @@ import { isoOf } from "./dates.js";
 // R = the entry in MAIN money (yuan, or dollars in International mode); U = the other one.
 export const R = (e) => (mainCur() === "USD" ? Number(e.usd) || 0 : Number(e.rmb) || 0);
 export const U = (e) => (mainCur() === "USD" ? Number(e.rmb) || 0 : Number(e.usd) || 0);
+export const isBiz = (e) => !!(e && e.biz);
+// isInc: any income, personal or business (wallets need both). isSave / isSpend: personal only.
 export const isInc = (e) => e.type === "income";
-export const isSave = (e) => !isInc(e) && e.kind === "save";
-export const isSpend = (e) => !isInc(e) && e.kind !== "save";
+export const isSave = (e) => !isInc(e) && !isBiz(e) && e.kind === "save";
+export const isSpend = (e) => !isInc(e) && !isBiz(e) && e.kind !== "save";
+// money that went out in an entry already picked for one side (personal or business): spending, not savings
+export const isOut = (e) => !isInc(e) && !isSave(e);
 
 // Saved data can arrive damaged (an old backup, a broken device). One bad row must never stop every screen from drawing.
 const isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -47,10 +53,25 @@ export function withRealRate(e, rate) {
 
 export const monthList = (expenses, key) => expenses.filter((e) => typeof e.date === "string" && e.date.slice(0, 7) === key);
 
-// all = every entry; list = spending only (no income, no savings). rmb/usd = spent.
+// Business numbers for a list of entries: income, spent, profit (income - spent), per section.
+export function bizStatsOf(list) {
+  const all = list.filter(isBiz);
+  const b = { all, list: [], incList: [], inc: 0, incU: 0, spent: 0, spentU: 0, profit: 0, profitU: 0, count: all.length, byCat: Object.create(null), byInc: Object.create(null) };
+  all.forEach((e) => {
+    const r = R(e), u = U(e), inc = isInc(e);
+    if (inc) { b.incList.push(e); b.inc += r; b.incU += u; } else { b.list.push(e); b.spent += r; b.spentU += u; }
+    const by = inc ? b.byInc : b.byCat, c = (by[e.cat] = by[e.cat] || { rmb: 0, usd: 0, count: 0, items: [] });
+    c.rmb += r; c.usd += u; c.count++; c.items.push(e);
+  });
+  b.profit = b.inc - b.spent; b.profitU = b.incU - b.spentU;
+  return b;
+}
+
+// Personal month: all = personal entries; list = spending only (no income, no savings). rmb/usd = spent.
+// biz = the month's business numbers (bizStatsOf), never mixed into the personal ones.
 export function statsOf(expenses, key) {
-  const all = monthList(expenses, key);
-  const s = { all, list: [], incList: [], rmb: 0, usd: 0, inc: 0, incU: 0, saved: 0, savedU: 0, count: all.length, byCat: Object.create(null), byInc: Object.create(null), byKind: { need: 0, want: 0, save: 0 } };
+  const month = monthList(expenses, key), all = month.filter((e) => !isBiz(e));
+  const s = { all, list: [], incList: [], rmb: 0, usd: 0, inc: 0, incU: 0, saved: 0, savedU: 0, count: all.length, byCat: Object.create(null), byInc: Object.create(null), byKind: { need: 0, want: 0, save: 0 }, biz: bizStatsOf(month) };
   all.forEach((e) => {
     const r = R(e), u = U(e);
     if (isInc(e)) {

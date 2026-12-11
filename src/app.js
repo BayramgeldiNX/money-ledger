@@ -17,7 +17,7 @@ import { openStore, browserStorage } from "./store.js";
 import { KIND_LABEL, normalizeConfig, intlStart, isBlankAccount, withTaxSections } from "./lib/config.js";
 import { hasTaxTip, TAX_CAT, TAX_REASONS, pctOf, mealTotal, mealParts, taxMonth, taxYear, taxEntries } from "./lib/tip.js";
 import { uid } from "./lib/ids.js";
-import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, afterSet, spendProblem, moneyOn, walletBalanceOn, walletMoves as walletMovesOf, inWalletCur as inWalletCurOf, wToRmb as wToRmbOf, cleanExpenses, cleanDebts, cleanTransfers, backupProblem, settingsToSave, withRealRate } from "./lib/ledger.js";
+import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, monthList as monthListOf, wCur, afterSet, spendProblem, moneyOn, walletBalanceOn, walletMoves as walletMovesOf, inWalletCur as inWalletCurOf, wToRmb as wToRmbOf, cleanExpenses, cleanDebts, cleanTransfers, backupProblem, settingsToSave, withRealRate } from "./lib/ledger.js";
 
 (function () {
   "use strict";
@@ -99,9 +99,11 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
     repDay: null,
     catFilter: null,
     searchAll: false,
+    // Home shows personal money or business money, never both mixed; it starts on personal each time the app opens
+    scope: "personal",
     reviews: {},
     editId: null,
-    form: { currency: curDefault(), cat: null, kind: "need", kindTouched: false, method: defaultMethod() },
+    form: { currency: curDefault(), cat: null, kind: "need", kindTouched: false, method: defaultMethod(), biz: false },
     settingsDirty: false
   };
   const catById = (id) => state.config.categories.find((c) => c.id === id) || state.config.incomeCats.find((c) => c.id === id) || { id: id, name: "Other", color: "#A38B6D", kind: "want", budget: 0 };
@@ -538,7 +540,7 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
     const bills = state.config.bills.slice().sort((a, b) => a.day - b.day);
     box.innerHTML = bills.length ? bills.map((b) => {
       const c = catById(b.cat);
-      return '<div class="entry bill-row">' + tile(c) + '<span style="min-width:0"><div class="reason">' + esc(b.name) + '</div><div class="meta"><span>' + esc(c.name) + "</span><span>·</span><span>on the " + ordinal(b.day) + "</span><span>·</span><span>" + esc(b.method) + "</span></div></span>" +
+      return '<div class="entry bill-row">' + tile(c) + '<span style="min-width:0"><div class="reason">' + esc(b.name) + '</div><div class="meta"><span>' + esc(c.name) + "</span><span>·</span><span>on the " + ordinal(b.day) + "</span><span>·</span><span>" + esc(b.method) + "</span>" + (b.biz ? '<span>·</span><span class="biz-tag">Business</span>' : "") + "</div></span>" +
         '<span class="amt bill-amt-col"><span class="main' + (b.type === "income" ? ' inc-amt">+' : '">') + typedText(b.amount, b.currency) + '</span><button type="button" class="del-sm" data-bdel="' + esc(b.id) + '" aria-label="Remove ' + esc(b.name) + '">×</button></span></div>';
     }).join("") : '<p class="hint" style="margin:0">No bills yet. Add rent, phone or subscriptions below, or open any entry and tap "Repeat this every month".</p>';
     box.querySelectorAll("[data-bdel]").forEach((b) => (b.onclick = () => {
@@ -551,7 +553,7 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
   function favorites() {
     const map = Object.create(null);
     state.expenses.forEach((e) => {
-      if (e.bill || isInc(e)) return;
+      if (e.bill || isInc(e) || isBiz(e) !== !!state.form.biz) return;
       const r = (e.reason || "").trim(); if (!r) return;
       // "E-bike", "e-bike ride" and "Water" in two sections count as one favorite; the newest one gives the amount and section
       const k = r.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
@@ -574,7 +576,7 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
   }
   async function quickAdd(src, btn) {
     const rate = state.config.rate, { currency: cur, amount } = repeatOf(src);
-    const e = buildEntry({ date: todayISO(), amount, currency: cur, rate, cat: src.cat, kind: src.kind || catById(src.cat).kind, reason: src.reason,
+    const e = buildEntry({ date: todayISO(), amount, currency: cur, rate, cat: src.cat, kind: src.kind || catById(src.cat).kind, reason: src.reason, biz: isBiz(src),
       method: src.method && (!isIntl() || allMethods().includes(src.method)) ? src.method : state.form.method, createdAt: Date.now(), rateGuess: isRateGuess() });
     const short = spendProblem(e, walletData(), rate, null);
     if (short) { toast(shortText(short), true); return; }
@@ -584,6 +586,7 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
       state.justAdded = id;
       closeSheet();
       state.month = curMonth();
+      state.scope = isBiz(e) ? "business" : "personal";
       toast(savedText(e, id), false, id ? { label: "Undo", fn: async () => { try { await store.remove(id); toast("Removed", true); } catch (err) {} } } : null);
       renderAll(); popSummary();
     } catch (err) { toast("Could not add. Try again.", true); }
@@ -591,6 +594,7 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
   }
   function savedText(e, id) {
     const shown = isIntl() ? rmb0(R(e)) : e.currency === "RMB" ? rmbS(e.amount) : usdS(e.amount) + " (" + rmb0(e.rmb) + ")";
+    if (isBiz(e)) return (isInc(e) ? "Business income added +" : "Business expense saved ") + shown;
     if (isInc(e)) return "Income added +" + shown;
     let text = "Saved " + shown;
     if (isFood(e.cat) && e.date === todayISO() && state.config.foodLimit > 0) {
@@ -747,17 +751,28 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
     const inc = t === "income";
     state.form.type = inc ? "income" : "expense";
     $("f-type").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.type === state.form.type)));
-    $("form-title").textContent = (state.editId ? "Edit " : "Add ") + (inc ? "income" : "expense");
+    $("form-title").textContent = (state.editId ? "Edit " : "Add ") + (state.form.biz ? "business " : "") + (inc ? "income" : "expense");
     $("l-cats").textContent = inc ? "Source" : "What for";
     $("l-reason").textContent = inc ? "Details" : "Why";
     $("f-reason").placeholder = inc ? "e.g. freelance logo design" : "e.g. lunch with colleagues";
     $("l-method").textContent = inc ? "Received in" : "Paid with";
-    $("kind-field").hidden = inc;
+    $("kind-field").hidden = inc || state.form.biz;
     state.form.cat = null;
     renderCatChips(); renderMethodChips(); renderFavs(); updateMoreSummary();
     $("f-msg").textContent = "";
     updateTaxTip();
     updateShopWarn();
+  }
+  // Personal or Business. Business money is kept apart from your daily numbers (Money left, food, limits, reports).
+  function setBiz(on) {
+    state.form.biz = !!on;
+    $("f-scope").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.scope === "business") === state.form.biz)));
+    $("sheet").classList.toggle("biz", state.form.biz);
+    const inc = state.form.type === "income";
+    $("form-title").textContent = (state.editId ? "Edit " : "Add ") + (state.form.biz ? "business " : "") + (inc ? "income" : "expense");
+    $("kind-field").hidden = inc || state.form.biz;
+    $("f-scope-hint").textContent = state.form.biz ? "Kept apart from your personal money" : "";
+    renderFavs(); updateMoreSummary(); updateShopWarn();
   }
   function renderCatChips() {
     const box = $("f-cats");
@@ -846,7 +861,7 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
   }
   function updateMoreSummary() {
     const d = $("f-date").value;
-    $("more-sum").textContent = (d && d !== todayISO() ? dayLabel(d) : "Today") + (state.form.type === "income" ? "" : " · " + KIND_LABEL[state.form.kind]) + ($("f-note").value.trim() ? " · note" : "");
+    $("more-sum").textContent = (d && d !== todayISO() ? dayLabel(d) : "Today") + (state.form.type === "income" || state.form.biz ? "" : " · " + KIND_LABEL[state.form.kind]) + ($("f-note").value.trim() ? " · note" : "");
   }
   // Yuan is the default for every new entry; $ applies only to the entry you are typing.
   function setCurrency(cur) {
@@ -874,7 +889,10 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
     state.form.tipSel = "none"; state.form.taxTouched = false; $("f-tax").value = ""; $("f-tip").value = "";
     $("f-date").value = todayISO();
     setKind("need", false);
+    // a new entry starts on Personal, or on Business while Home is showing business
+    state.form.biz = state.view === "home" && state.scope === "business";
     setType("expense");
+    setBiz(state.form.biz);
     setCurrency(curDefault());
     state.form.method = defaultMethod();
     $("smart").hidden = false; $("smart-in").value = ""; $("smart-msg").textContent = ""; $("smart-file").value = "";
@@ -1010,6 +1028,7 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
   function buyLater(id) {
     const x = (state.config.later || []).find((l) => l.id === id); if (!x) return;
     resetForm();
+    setBiz(false); // the waiting list is personal money
     state.form.fromLater = id;
     setCurrency(x.currency);
     $("f-amount").value = laterAmount(x, state.config.rate); $("f-reason").value = x.reason;
@@ -1028,7 +1047,7 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
     const box = $("f-shop"); if (!box) return;
     const n = taxTipOf().total, btn = $("f-submit"), base = state.editId ? "Save changes" : "Save";
     const lims = (state.config.limits || []).filter((l) => state.form.cat && l.cats.includes(state.form.cat));
-    if (!lims.length || state.form.type === "income" || !(n > 0)) { box.hidden = true; btn.textContent = base; return; }
+    if (!lims.length || state.form.type === "income" || state.form.biz || !(n > 0)) { box.hidden = true; btn.textContent = base; return; }
     const date = $("f-date").value || todayISO(), amt = mainOf(n, state.form.currency, currentRate());
     const orig = state.editId ? state.expenses.find((x) => x.id === state.editId) : null;
     // the limit this entry pushes furthest
@@ -1063,7 +1082,9 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
     resetForm();
     state.editId = id;
     $("smart").hidden = true;
+    state.form.biz = isBiz(e);
     setType(isInc(e) ? "income" : "expense");
+    setBiz(state.form.biz);
     setCurrency(e.currency === "USD" ? "USD" : "RMB");
     // a meal opens as its parts: the bill in the box, then tax and tip
     const meal = isIntl() && !isInc(e) && hasTaxTip(e.cat) ? mealParts(e) : null;
@@ -1130,7 +1151,7 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
     const rate = existing && existing.rate ? existing.rate : state.config.rate;
     const cur = state.form.currency;
     const e = buildEntry({
-      date, amount, currency: cur, rate, cat: state.form.cat, kind: state.form.kind, income,
+      date, amount, currency: cur, rate, cat: state.form.cat, kind: state.form.kind, income, biz: state.form.biz,
       reason: $("f-reason").value.trim(), method: state.form.method, note: $("f-note").value.trim(),
       tax: tt.tax, tip: tt.tip,
       createdAt: existing && existing.createdAt ? existing.createdAt : Date.now(),
@@ -1157,9 +1178,11 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
         if (fromLater) { const lid = fromLater; state.form.fromLater = null; const rest = (state.config.later || []).filter((l) => l.id !== lid); try { await store.saveConfig({ ...state.config, later: rest }); } catch (err) {} }
         if (date.slice(0, 7) !== state.month) state.month = date.slice(0, 7);
       }
+      // Home shows the side the entry was saved on, so you see it in the list
+      state.scope = isBiz(e) ? "business" : "personal";
       renderAll(); popSummary();
       // the amount shows beside the total for a moment, so you see what it did
-      if (!existing && state.view === "home") spendTick($("summary").firstElementChild, (income ? "+" : "−") + rmbS(R(e)), income);
+      if (!existing && state.view === "home" && !isBiz(e)) spendTick($("summary").firstElementChild, (income ? "+" : "−") + rmbS(R(e)), income);
     } catch (err) {
       msg.textContent = err && err.code === "quota_exceeded" ? "Storage is full. Delete old entries to add more." : "Could not save. Check your connection and try again.";
     } finally { btn.disabled = false; }
@@ -1211,6 +1234,16 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
     const mName = esc(monthName(state.month, { month: "long" })), ws = state.config.wallets || [];
     const now = state.month === curMonth() && ws.length;
     let html, bigVal = 0, bigKey = "home-spent";
+    if (state.scope === "business") {
+      // Business: its own profit for the month, never the personal money or the food limit
+      const b = s.biz;
+      bigVal = b.profit; bigKey = "home-biz";
+      $("summary").innerHTML = '<div style="min-width:0"><div class="cap">Business profit in ' + mName + '</div><div class="big' + (b.profit < 0 ? " up" : "") + '">' + rmb0(b.profit) + '</div><div class="usd usd-line">' + usd(b.profitU) + "</div>" +
+        '<div class="biz-split"><span>Income <b class="inc-amt">+' + rmb0(b.inc) + "</b></span><span>Spent <b class=\"out-amt\">" + rmb0(b.spent) + "</b></span></div></div>";
+      const big = $("summary").querySelector(".big");
+      if (big) rollNumber(big, rmb0(bigVal), { id: bigKey });
+      return;
+    }
     if (now) {
       const tot = ws.reduce((a, w) => a + wToRmb(w, walletBalance(w)), 0);
       bigVal = tot; bigKey = "home-money";
@@ -1315,8 +1348,22 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
     $("day-bar").scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
+  // Personal | Business at the top of Home. It shows once there is any business entry (or Home is on Business).
+  function renderScopeBar() {
+    const bar = $("home-scope"), biz = state.scope === "business";
+    bar.hidden = !biz && !state.expenses.some(isBiz);
+    if (bar.hidden) return;
+    bar.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.scope === "business") === biz)));
+  }
+  function setScope(scope) {
+    if (state.scope === scope) return;
+    state.scope = scope; state.catFilter = null; clearDay();
+    staggerPending = true;
+    renderHome();
+  }
   function renderHome() {
-    const s = statsFor(state.month);
+    const s = statsFor(state.month), biz = state.scope === "business", side = biz ? s.biz : s;
+    renderScopeBar();
     renderSummary(s);
     const sel = state.selDay && state.selDay.slice(0, 7) === state.month ? state.selDay : null;
     $("date-btn").classList.toggle("on", !!sel);
@@ -1324,10 +1371,10 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
     $("list-title").textContent = sel ? "That day" : "Entries";
     const bar = $("day-bar");
     if (sel) {
-      const dl = s.all.filter((e) => e.date === sel && isSpend(e));
-      const di = s.incList.filter((e) => e.date === sel).reduce((a, e) => a + R(e), 0);
+      const dl = side.all.filter((e) => e.date === sel && isOut(e));
+      const di = side.incList.filter((e) => e.date === sel).reduce((a, e) => a + R(e), 0);
       const dr = dl.reduce((a, e) => a + R(e), 0), du = dl.reduce((a, e) => a + U(e), 0);
-      const lim = state.config.foodLimit, f = foodOn(sel);
+      const lim = biz ? 0 : state.config.foodLimit, f = foodOn(sel);
       bar.innerHTML = '<div><div class="when">' + esc(sel === todayISO() ? "Today" : dayLabel(sel)) + (lim > 0 && dl.length ? " · food " + rmb0(f) + " of " + rmb0(lim) : "") + '</div><div class="tot"><span class="out-amt">' + rmb0(dr) + '</span><small class="usd">' + usd(du) + "</small>" + (di > 0 ? '<small class="inc-amt">+' + rmb0(di) + " in</small>" : "") + "</div></div>" +
         '<button type="button" class="btn small" id="day-clear">Whole month</button>';
       bar.hidden = false;
@@ -1343,26 +1390,27 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
       fr.hidden = false;
       $("filter-clear").onclick = () => { state.catFilter = null; renderHome(); };
     } else fr.hidden = true;
-    const src = everywhere ? state.expenses : s.all;
+    const src = everywhere ? state.expenses.filter((e) => isBiz(e) === biz) : side.all;
     const found = src.filter((e) => typeof e.date === "string" && (!sel || e.date === sel) && (!state.catFilter || e.cat === state.catFilter) && (!q || ((e.reason || "") + " " + (e.note || "") + " " + catById(e.cat).name + " " + (e.method || "")).toLowerCase().includes(q)));
     const list = found.slice().sort((a, b) => (b.date < a.date ? -1 : b.date > a.date ? 1 : (b.createdAt || 0) - (a.createdAt || 0))).slice(0, 400);
     const box = $("month-list");
     if (!state.loaded) { box.innerHTML = skeletonRows(); return; }
     if (!list.length) {
-      box.innerHTML = sel && !q && !state.catFilter ? '<div class="empty-state">' + emptyArt("wallet") + '<h3>Nothing spent on this day</h3>A day with no spending. Nice.</div>'
-        : q || state.catFilter || s.count || everywhere ? '<div class="empty-state">' + emptyArt("search") + '<h3>No matches</h3>' + (everywhere ? "Nothing found in any month." : 'Nothing this month. Try "All months".') + "</div>"
+      box.innerHTML = sel && !q && !state.catFilter ? '<div class="empty-state">' + emptyArt("wallet") + (biz ? "<h3>No business entries on this day</h3></div>" : '<h3>Nothing spent on this day</h3>A day with no spending. Nice.</div>')
+        : q || state.catFilter || side.count || everywhere ? '<div class="empty-state">' + emptyArt("search") + '<h3>No matches</h3>' + (everywhere ? "Nothing found in any month." : 'Nothing this month. Try "All months".') + "</div>"
+        : biz ? '<div class="empty-state">' + emptyArt("wallet") + "<h3>No business entries in " + esc(monthName(state.month, { month: "long" })) + "</h3>Tap the + button to add business income or a business expense. It stays apart from your personal money.</div>"
         : '<div class="empty-state">' + emptyArt("wallet") + '<h3>Nothing here yet</h3>Tap the + button to add your first expense for ' + esc(monthName(state.month, { month: "long" })) + ".</div>";
       return;
     }
     let html = "", day = null, group = [];
     if (q || state.catFilter) {
       // totals and the count cover everything found, even when the list below stops at 400
-      const tr = found.filter(isSpend).reduce((a, e) => a + R(e), 0), ti = found.filter(isInc).reduce((a, e) => a + R(e), 0);
+      const tr = found.filter(isOut).reduce((a, e) => a + R(e), 0), ti = found.filter(isInc).reduce((a, e) => a + R(e), 0);
       html += '<div class="day-head" style="padding-top:2px"><span>' + found.length + " result" + (found.length === 1 ? "" : "s") + (found.length > list.length ? ", newest " + list.length + " shown" : "") + (everywhere ? " in all months" : " in " + esc(monthName(state.month, { month: "long" }))) + '</span><span class="t">' + (tr ? "<b>" + rmb0(tr) + "</b>" : "") + (ti ? (tr ? " · " : "") + '<b class="inc-amt">+' + rmb0(ti) + "</b>" : "") + "</span></div>";
     }
     const flush = () => {
       if (!group.length) return;
-      const out = group.filter(isSpend), inn = group.filter(isInc);
+      const out = group.filter(isOut), inn = group.filter(isInc);
       const dr = out.reduce((a, e) => a + R(e), 0), du = out.reduce((a, e) => a + U(e), 0), di = inn.reduce((a, e) => a + R(e), 0);
       html += '<div class="day-head"><span>' + esc(day === todayISO() ? "Today" : dayLabelY(day)) + '</span><span class="t">' + (out.length ? '<b class="out-amt">' + rmb0(dr) + "</b>" + (isIntl() ? "" : " · " + usd(du)) : "") + (di > 0 ? (out.length ? " · " : "") + '<b class="inc-amt">+' + rmb0(di) + "</b> in" : "") + "</span></div>" + group.map(entryHTML).join("");
       group = [];
@@ -1373,7 +1421,7 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
     bindEntries(box);
     // the first rows of a list you have just arrived at come in one after another; later redraws stay still
     // picking a day is not "arriving": the iPhone date wheel reports every turn, and the list must not restart each time
-    const listKey = [state.month, state.catFilter, everywhere].join("|");
+    const listKey = [state.month, state.catFilter, everywhere, state.scope].join("|");
     if (staggerPending || listKey !== lastListKey) { staggerRows(box); staggerPending = false; lastListKey = listKey; }
     swipe.prepare();
     if (state.justAdded && box.querySelector(".entry.fresh")) state.justAdded = null;
@@ -1463,7 +1511,7 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
     scrubBars(el);
     el.querySelectorAll("[data-goto-month]").forEach((b) => (b.onclick = () => { state.month = b.dataset.gotoMonth; state.reportMode = "month"; renderAll(); window.scrollTo({ top: 0 }); }));
     el.querySelectorAll(".cal .day[data-d]").forEach((b) => (b.onclick = () => { state.repDay = state.repDay === b.dataset.d ? null : b.dataset.d; renderReport(); }));
-    el.querySelectorAll("[data-see-cat]").forEach((b) => (b.onclick = () => { state.catFilter = b.dataset.seeCat; state.homeView = "list"; state.selDay = null; setView("home"); }));
+    el.querySelectorAll("[data-see-cat]").forEach((b) => (b.onclick = () => { state.scope = "personal"; state.catFilter = b.dataset.seeCat; state.homeView = "list"; state.selDay = null; setView("home"); }));
   }
 
   // ---------- Patterns ----------
@@ -1900,6 +1948,22 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
     el.querySelector("#tax-prev").onclick = () => $("m-prev").click();
     el.querySelector("#tax-next").onclick = () => $("m-next").click();
   }
+  // Business for the month: income, spent and profit with their sections, apart from the personal report
+  function bizCardHTML(b, key) {
+    if (!b.count) return "";
+    const cell = (l, v, u, cls) => '<div><div class="lbl">' + l + '</div><div class="val' + (cls ? " " + cls : "") + '">' + rmb0(v) + '<small class="usd">' + usd0(u) + "</small></div></div>";
+    const rows = (by, inc) => Object.entries(by).sort((a, c) => c[1].rmb - a[1].rmb).map(([cid, v]) => {
+      const c = catById(cid), why = reasonsFor(v.items).filter((r) => r.label !== NO_REASON).slice(0, 2).map((r) => r.label).join(", ") || nOf(v.count, "entry", "entries");
+      return '<div class="yrow">' + tile(c, "tile sm") + '<span class="name">' + esc(c.name) + "<small>" + esc(why) + '</small></span><span class="pct"></span><span class="amt ' + (inc ? 'inc-amt">+' : 'out-amt">') + rmb0(v.rmb) + '<small class="usd">' + usd0(v.usd) + "</small></span></div>";
+    }).join("");
+    return '<div class="card stack biz-card"><div class="head"><h2>Business</h2><span class="hint">kept apart from personal</span></div><div class="flow biz-flow">' +
+      cell("Income", b.inc, b.incU, "inc") + cell("Spent", b.spent, b.spentU, "out-amt") + cell("Profit", b.profit, b.profitU, b.profit < 0 ? "up" : "") + "</div>" +
+      "<div>" + rows(b.byInc, true) + rows(b.byCat, false) + "</div>" +
+      '<button type="button" class="link-btn see-all" data-see-biz="1">See all ' + b.count + " business entr" + (b.count === 1 ? "y" : "ies") + " in " + esc(monthName(key, { month: "long" })) + " →</button></div>";
+  }
+  function bindBiz(el) {
+    el.querySelectorAll("[data-see-biz]").forEach((b) => (b.onclick = () => { state.scope = "business"; state.catFilter = null; state.homeView = "list"; state.selDay = null; setView("home"); }));
+  }
   function renderReport() {
     const key = state.month, s = statsFor(key), prev = statsFor(shiftMonth(key, -1));
     const el = $("v-report");
@@ -1912,8 +1976,8 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
     if (state.reportMode === "week") { el.innerHTML = toggle + weekReportHTML(); bindMode(el); bindWeek(el); bindRunCharts(el); bindEntries(el); heroCount(el); playOnView(el, animKey); return; }
     const week = key === curMonth() ? weekHTML() : "";
     if (!s.count) {
-      el.innerHTML = toggle + week + '<div class="card empty-state"><h3>No report for ' + esc(monthName(key)) + ' yet</h3>Add expenses during the month. This page then shows where your money went and why.</div>';
-      bindMode(el); return;
+      el.innerHTML = toggle + week + '<div class="card empty-state"><h3>No ' + (s.biz.count ? "personal " : "") + "report for " + esc(monthName(key)) + ' yet</h3>Add expenses during the month. This page then shows where your money went and why.</div>' + bizCardHTML(s.biz, key);
+      bindMode(el); bindBiz(el); return;
     }
     const inc = s.inc;
     const flexSoFar = s.list.filter((e) => !isFixed(e)).reduce((a, e) => a + R(e), 0);
@@ -1932,6 +1996,7 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
           "<div>" + Object.entries(s.byInc).sort((a, b) => b[1].rmb - a[1].rmb).map(([cid, v]) => { const c = catById(cid); return '<div class="yrow">' + tile(c, "tile sm") + '<span class="name">' + esc(c.name) + "<small>" + esc(reasonsFor(v.items).filter((r) => r.label !== NO_REASON).slice(0, 2).map((r) => r.label).join(", ") || nOf(v.count, "entry", "entries")) + '</small></span><span class="pct">' + pct(v.rmb, s.inc) + '%</span><span class="amt inc-amt">+' + rmb0(v.rmb) + '<small class="usd">' + usd0(v.usd) + "</small></span></div>"; }).join("") + "</div>"
           : '<p class="hint" style="margin:0">Add income with the + button to see what is left and your savings rate.</p>') + "</div>";
     }
+    html += bizCardHTML(s.biz, key);
     html += '<div class="card stmt-card"><div style="min-width:0"><h2 style="font-size:17px;font-weight:800">Monthly statement</h2><p class="hint" style="margin:2px 0 0">A clean PDF of ' + esc(monthName(key, { month: "long" })) + ": where money came from, where it went, debts and every entry. Print it, share it or save it to Files.</p></div>" +
       '<button type="button" class="btn primary" id="stmt-go">Download PDF</button></div>';
     html += reviewCardHTML(key);
@@ -1963,6 +2028,7 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
     bindMode(el);
     bindRunCharts(el);
     bindReview(el, key);
+    bindBiz(el);
     heroCount(el);
     playOnView(el, animKey);
     const to = el.querySelector("#r-tax-open"); if (to) to.onclick = openTax;
@@ -2664,7 +2730,17 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
       const tot = (dir) => open.filter((d) => d.dir === dir).reduce((a, d) => a + toRmb(d, leftOf(d)), 0);
       blocks.push('<div class="s-sec"><h3>Debts with people <span>open today · not counted in money in or out</span></h3><div class="s-two"><div><div class="m" style="font-weight:700;margin-bottom:4px">Owed to me · <span class="g">' + rmb0(tot("owed")) + '</span></div><table class="s-t"><tbody>' + list("owed") + '</tbody></table></div><div><div class="m" style="font-weight:700;margin-bottom:4px">I owe · <span class="r">' + rmb0(tot("owe")) + '</span></div><table class="s-t"><tbody>' + list("owe") + "</tbody></table></div></div></div>");
     }
-    // All entries, oldest first
+    // Business, kept apart: its own totals and entries, never inside the personal numbers above
+    const b = s.biz;
+    if (b.count) {
+      const bizRows = b.all.slice().sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : (x.createdAt || 0) - (y.createdAt || 0))).map((e) => {
+        const c = catById(e.cat), inc = isInc(e);
+        return "<tr><td>" + esc(shortDate(e.date)) + '</td><td><span class="tag' + (inc ? " in" : "") + '">' + (inc ? "IN" : "OUT") + '</span></td><td><span class="dot" style="background:' + esc(c.color) + '"></span>' + esc(c.name) + '</td><td class="w">' + esc(e.reason || "—") + '</td><td class="n ' + (inc ? "g" : "") + '"><b>' + (inc ? "+" : "") + rmb(R(e)) + "</b></td></tr>";
+      }).join("");
+      blocks.push('<div class="s-sec"><h3>Business <span>kept apart · not in the personal numbers</span></h3><div class="s-kpis">' + kpi("Business income", rmb0(b.inc), u2(b.incU), "g") + kpi("Business spent", rmb0(b.spent), u2(b.spentU)) + kpi("Profit", rmb0(b.profit), u2(b.profitU), b.profit < 0 ? "r" : "") + "</div>" +
+        '<table class="s-t"><tbody>' + bizRows + "</tbody></table></div>");
+    }
+    // All personal entries, oldest first
     const rows = s.all.slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.createdAt || 0) - (b.createdAt || 0))).map((e) => {
       const c = catById(e.cat), inc = isInc(e);
       return "<tr><td>" + esc(shortDate(e.date)) + '</td><td><span class="tag' + (inc ? " in" : "") + '">' + (inc ? "IN" : isSave(e) ? "SAVE" : "OUT") + '</span></td><td><span class="dot" style="background:' + esc(c.color) + '"></span>' + esc(c.name) + '</td><td class="w">' + esc(e.reason || "—") + '</td><td class="m">' + esc(e.bill ? "Monthly bill" : e.method || "") +
@@ -2675,7 +2751,7 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
 
   async function makeStatement(key, btn) {
     const s = statsFor(key);
-    if (!s.count) { toast("Nothing to put in a statement for this month.", true); return; }
+    if (!s.count && !s.biz.count) { toast("Nothing to put in a statement for this month.", true); return; }
     let dl = null;
     try { dl = window.claude && window.claude.use ? await window.claude.use("downloads") : null; } catch (e) { dl = null; }
     if (!dl) { toast("Could not start the download.", true); return; }
@@ -2735,7 +2811,7 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
     // columns 2, 3, 4, 5 and 11 hold typed text (section, kind, reason, method, note)
     const TEXT = new Set([2, 3, 4, 5, 11]);
     const head = ["Date", "Type", "Section", "Need/Want", "Reason", "Paid with / received in", "Amount", "Currency", "Rate (CNY per USD)", "RMB", "USD", "Note"];
-    const rows = list.slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.createdAt || 0) - (b.createdAt || 0))).map((e) => [e.date, isInc(e) ? "Income" : "Expense", catById(e.cat).name, isInc(e) ? "" : KIND_LABEL[e.kind] || "", e.reason, e.method, e.amount, e.currency, e.rate, e.rmb, e.usd, e.note]);
+    const rows = list.slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.createdAt || 0) - (b.createdAt || 0))).map((e) => [e.date, (isBiz(e) ? "Business " : "") + (isInc(e) ? (isBiz(e) ? "income" : "Income") : isBiz(e) ? "expense" : "Expense"), catById(e.cat).name, isInc(e) || isBiz(e) ? "" : KIND_LABEL[e.kind] || "", e.reason, e.method, e.amount, e.currency, e.rate, e.rmb, e.usd, e.note]);
     return [head].concat(rows).map((r) => r.map((v, i) => csvCell(v, TEXT.has(i))).join(",")).join("\n");
   }
   async function exportCSV(all) {
@@ -2756,6 +2832,8 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
     document.querySelectorAll(".cur-toggle button").forEach((b) => (b.onclick = () => { setCurrency(b.dataset.cur); if (window.innerWidth > 640) $("f-amount").focus(); }));
     $("f-kind").querySelectorAll("button").forEach((b) => (b.onclick = () => setKind(b.dataset.kind, true)));
     $("f-type").querySelectorAll("button").forEach((b) => (b.onclick = () => { if (state.form.type !== b.dataset.type) setType(b.dataset.type); }));
+    $("f-scope").querySelectorAll("button").forEach((b) => (b.onclick = () => { const on = b.dataset.scope === "business"; if (state.form.biz !== on) setBiz(on); }));
+    $("home-scope").querySelectorAll("button").forEach((b) => (b.onclick = () => setScope(b.dataset.scope)));
     $("f-amount").addEventListener("input", () => { renderConvert(); $("f-msg").textContent = ""; });
     $("f-tax").addEventListener("input", () => { state.form.taxTouched = true; $("f-msg").textContent = ""; updateTaxTip(); updateShopWarn(); });
     $("f-tip").addEventListener("input", () => { $("f-msg").textContent = ""; updateTaxTip(); updateShopWarn(); });
@@ -2793,7 +2871,7 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
       const e = state.expenses.find((x) => x.id === state.editId);
       if (!e) return;
       const day = Number(e.date.slice(8, 10)), key = curMonth();
-      const b = { id: "b" + uid(), type: isInc(e) ? "income" : "expense", name: (e.reason || "").trim() || catById(e.cat).name, cat: e.cat, ...repeatOf(e), day, method: e.method || defaultMethod() };
+      const b = { id: "b" + uid(), type: isInc(e) ? "income" : "expense", name: (e.reason || "").trim() || catById(e.cat).name, cat: e.cat, ...repeatOf(e), day, method: e.method || defaultMethod(), ...(isBiz(e) ? { biz: true } : {}) };
       if (e.date.slice(0, 7) === key) { const rid = "bill-" + b.id + "-" + key; billsDone.add(rid); try { await store.markBillRun(rid); } catch (err) {} }
       if (await saveBills(state.config.bills.concat([b]), "Repeats on the " + ordinal(day) + " of every month")) closeSheet();
     };
@@ -2852,7 +2930,8 @@ import { R, U, isInc, isSave, isSpend, statsOf, monthList as monthListOf, wCur, 
     initThemeFade();
     initThemeSwitch($("s-theme"));
     ["f-cats", "f-method", "d-wallet"].forEach((id) => glide($(id), ".chip"));
-    ["f-type", "f-kind", "d-dir", "s-theme"].forEach((id) => glide($(id)));
+    ["f-type", "f-scope", "f-kind", "d-dir", "s-theme"].forEach((id) => glide($(id)));
+    glide($("home-scope").querySelector(".seg"));
     document.querySelectorAll(".cur-toggle").forEach((b) => glide(b));
     glide($("tabs-wrap"), "button", "aria-selected");
     watchStuck("month-list");

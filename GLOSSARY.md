@@ -13,3 +13,4 @@ Words this project uses, so code, tests and conversations name the same thing.
 - **Limit status** — one verdict per limit: ok, near (80%), hot (90%), over (past the limit) (`src/lib/limits.js`).
 - **Waiting list** — things the owner chose to buy next month instead (`config.later`).
 - **Settled** — a debt whose payments cover its amount (`isSettled` in `src/lib/records.js`; one rule everywhere).
+- **Business** — an entry marked `biz: true`. Kept apart from personal money: it never counts in Left, spending, limits or the food limit, only in the business numbers (income, spent, profit). It still moves its wallet.

@@ -12,9 +12,11 @@ export const amountsOf = (amount, currency, rate) => ({
 });
 
 // An entry. `rate` is the rate the entry keeps (an edit keeps its own). Income has kind "income" and type "income".
-export function buildEntry({ date, amount, currency, rate, cat, kind, reason, method, note = "", createdAt, income = false, bill = false, billId, rateGuess = false, tax = 0, tip = 0 }) {
-  const e = { date, amount: round2(amount), currency, rate, ...amountsOf(amount, currency, rate), cat, kind: income ? "income" : kind, reason, method, note, createdAt };
+// A business entry carries biz: true (personal entries carry nothing); a business expense is never savings.
+export function buildEntry({ date, amount, currency, rate, cat, kind, reason, method, note = "", createdAt, income = false, biz = false, bill = false, billId, rateGuess = false, tax = 0, tip = 0 }) {
+  const e = { date, amount: round2(amount), currency, rate, ...amountsOf(amount, currency, rate), cat, kind: income ? "income" : biz && kind === "save" ? "need" : kind, reason, method, note, createdAt };
   if (income) e.type = "income";
+  if (biz) e.biz = true;
   if (Number(tax) > 0) e.tax = round2(Number(tax));
   if (Number(tip) > 0) e.tip = round2(Number(tip));
   if (bill) { e.bill = true; e.billId = billId; }
@@ -24,7 +26,7 @@ export function buildEntry({ date, amount, currency, rate, cat, kind, reason, me
 
 // The entry a monthly bill adds on its day.
 export function billEntry(b, date, rate, kind, now) {
-  return buildEntry({ date, amount: b.amount, currency: b.currency, rate, cat: b.cat, kind: b.type === "income" ? "income" : kind, reason: b.name, method: b.method, createdAt: now, income: b.type === "income", bill: true, billId: b.id });
+  return buildEntry({ date, amount: b.amount, currency: b.currency, rate, cat: b.cat, kind: b.type === "income" ? "income" : kind, reason: b.name, method: b.method, createdAt: now, income: b.type === "income", biz: !!b.biz, bill: true, billId: b.id });
 }
 
 // Until the settings arrive, the rate is only the default. Anything saved with it is marked, and put right once the real rate is known.
