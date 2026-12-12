@@ -17,7 +17,7 @@ import { openStore, browserStorage } from "./store.js";
 import { KIND_LABEL, normalizeConfig, intlStart, isBlankAccount, withTaxSections } from "./lib/config.js";
 import { hasTaxTip, TAX_CAT, TAX_REASONS, pctOf, mealTotal, mealParts, taxMonth, taxYear, taxEntries } from "./lib/tip.js";
 import { uid } from "./lib/ids.js";
-import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, monthList as monthListOf, wCur, afterSet, spendProblem, moneyOn, walletBalanceOn, walletMoves as walletMovesOf, inWalletCur as inWalletCurOf, wToRmb as wToRmbOf, cleanExpenses, cleanDebts, cleanTransfers, backupProblem, settingsToSave, withRealRate } from "./lib/ledger.js";
+import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthList as monthListOf, wCur, afterSet, spendProblem, moneyOn, walletBalanceOn, walletMoves as walletMovesOf, inWalletCur as inWalletCurOf, wToRmb as wToRmbOf, cleanExpenses, cleanDebts, cleanTransfers, backupProblem, settingsToSave, withRealRate } from "./lib/ledger.js";
 
 (function () {
   "use strict";
@@ -101,6 +101,7 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, monthList as month
     searchAll: false,
     // Home shows personal money or business money, never both mixed; it starts on personal each time the app opens
     scope: "personal",
+    bizMode: "month", // the business report: month or year
     reviews: {},
     editId: null,
     form: { currency: curDefault(), cat: null, kind: "need", kindTouched: false, method: defaultMethod(), biz: false },
@@ -228,7 +229,7 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, monthList as month
   }
   // The month arrows only change what Home, Settings' downloads and the Month and Year reports show
   function syncMonthSwitch() {
-    const on = state.view === "home" || state.view === "settings" || (state.view === "report" && (state.reportMode === "month" || state.reportMode === "year"));
+    const on = state.view === "home" || state.view === "settings" || (state.view === "report" && (state.scope === "business" || state.reportMode === "month" || state.reportMode === "year"));
     document.querySelector(".month-switch").hidden = !on;
   }
   function renderAll(configChanged) {
@@ -1428,7 +1429,7 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, monthList as month
   }
 
   // ---------- Report ----------
-  function donutSVG(rows, total) {
+  function donutSVG(rows, total, label = "Spending by section") {
     const Rr = 86, SW = 30, C = 2 * Math.PI * Rr, cx = 120, cy = 120;
     let off = 0, segs = "", labels = "", si = 0;
     rows.forEach((r) => {
@@ -1442,7 +1443,7 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, monthList as month
       }
       off += len;
     });
-    return '<svg viewBox="0 0 240 240" role="img" aria-label="Spending by section">' +
+    return '<svg viewBox="0 0 240 240" role="img" aria-label="' + esc(label) + '">' +
       '<circle cx="' + cx + '" cy="' + cy + '" r="' + Rr + '" fill="none" stroke="var(--surface-2)" stroke-width="' + SW + '"/>' + segs + labels +
       '<text x="' + cx + '" y="' + (cy - 6) + '" text-anchor="middle" style="fill:var(--muted);font:700 12px var(--f)">Total</text>' +
       '<text x="' + cx + '" y="' + (cy + 18) + '" text-anchor="middle" style="fill:var(--ink);font:800 22px var(--f);letter-spacing:-0.5px">' + rmb0(total) + "</text></svg>";
@@ -1948,36 +1949,101 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, monthList as month
     el.querySelector("#tax-prev").onclick = () => $("m-prev").click();
     el.querySelector("#tax-next").onclick = () => $("m-next").click();
   }
-  // Business for the month: income, spent and profit with their sections, apart from the personal report
-  function bizCardHTML(b, key) {
+  // ---------- Business report ----------
+  // Business money has its own report: profit, where it came from and where it went, by month or by year.
+  // It never mixes with the personal report; the Personal | Business switch (shared with Home) picks the side.
+  const hasBiz = () => state.expenses.some(isBiz);
+  function scopeBarHTML() {
+    if (state.scope !== "business" && !hasBiz()) return "";
+    const b = state.scope === "business";
+    return '<div class="scope-bar on-bg"><div class="seg" role="group" aria-label="Personal or business report"><button type="button" data-rscope="personal" aria-pressed="' + !b + '">Personal</button><button type="button" data-rscope="business" aria-pressed="' + b + '">Business</button></div></div>';
+  }
+  function bindScopeBar(el) {
+    el.querySelectorAll("[data-rscope]").forEach((b) => (b.onclick = () => {
+      if (state.scope === b.dataset.rscope) return;
+      state.scope = b.dataset.rscope; state.catFilter = null; state.selDay = null;
+      syncMonthSwitch(); renderReport(); window.scrollTo({ top: 0 });
+    }));
+  }
+  // The short business summary inside the personal month report, with the way into the business report
+  function bizCardHTML(b) {
     if (!b.count) return "";
     const cell = (l, v, u, cls) => '<div><div class="lbl">' + l + '</div><div class="val' + (cls ? " " + cls : "") + '">' + rmb0(v) + '<small class="usd">' + usd0(u) + "</small></div></div>";
-    const rows = (by, inc) => Object.entries(by).sort((a, c) => c[1].rmb - a[1].rmb).map(([cid, v]) => {
-      const c = catById(cid), why = reasonsFor(v.items).filter((r) => r.label !== NO_REASON).slice(0, 2).map((r) => r.label).join(", ") || nOf(v.count, "entry", "entries");
-      return '<div class="yrow">' + tile(c, "tile sm") + '<span class="name">' + esc(c.name) + "<small>" + esc(why) + '</small></span><span class="pct"></span><span class="amt ' + (inc ? 'inc-amt">+' : 'out-amt">') + rmb0(v.rmb) + '<small class="usd">' + usd0(v.usd) + "</small></span></div>";
-    }).join("");
     return '<div class="card stack biz-card"><div class="head"><h2>Business</h2><span class="hint">kept apart from personal</span></div><div class="flow biz-flow">' +
       cell("Income", b.inc, b.incU, "inc") + cell("Spent", b.spent, b.spentU, "out-amt") + cell("Profit", b.profit, b.profitU, b.profit < 0 ? "up" : "") + "</div>" +
-      "<div>" + rows(b.byInc, true) + rows(b.byCat, false) + "</div>" +
-      '<button type="button" class="link-btn see-all" data-see-biz="1">See all ' + b.count + " business entr" + (b.count === 1 ? "y" : "ies") + " in " + esc(monthName(key, { month: "long" })) + " →</button></div>";
+      '<button type="button" class="link-btn see-all" data-rscope="business">Open the business report →</button></div>';
   }
-  function bindBiz(el) {
-    el.querySelectorAll("[data-see-biz]").forEach((b) => (b.onclick = () => { state.scope = "business"; state.catFilter = null; state.homeView = "list"; state.selDay = null; setView("home"); }));
+  // One side of the money (income sources or spending sections): each row opens to its reasons.
+  // prevBy: last month's sections, to compare with (month view only); seeAll: a link to the entries on Home.
+  function bizSectionsHTML(by, total, { inc, prevBy, prevTotal, seeAll }) {
+    return Object.entries(by).sort((a, b) => b[1].rmb - a[1].rmb).map(([cid, v]) => {
+      const c = catById(cid), p = prevBy ? (prevBy[cid] || { rmb: 0 }).rmb : 0, d = v.rmb - p;
+      // more income is good news (green), more spending is not (red)
+      const change = prevBy && prevTotal > 0 ? (Math.abs(d) < 1 ? "same as last month" : '<span class="' + ((d > 0) !== inc ? "up" : "down") + '">' + (d > 0 ? "▲ " : "▼ ") + rmb0(Math.abs(d)) + "</span> vs last month") : nOf(v.count, "entry", "entries");
+      const rs = reasonsFor(v.items), top = rs.slice(0, 6), maxR = Math.max(1, ...top.map((x) => x.rmb));
+      return '<details class="where"><summary>' + tile(c, "tile sm") + '<span class="name">' + esc(c.name) + "<small>" + change + '</small></span><span class="pct">' + pct(v.rmb, total) + '%</span><span class="amt ' + (inc ? 'inc-amt">+' : 'out-amt">') + rmb0(v.rmb) + '<small class="usd">' + usd0(v.usd) + "</small></span></summary>" +
+        '<ul class="reason-list" style="--c:' + esc(c.color) + '">' + top.map((x) => '<li><span class="r"><span class="rl' + (x.label === NO_REASON ? " muted" : "") + '">' + esc(x.label) + "</span><small>" + (x.n > 1 ? x.n + " times · " : "") + pct(x.rmb, v.rmb) + "% of " + esc(c.name) + '</small><i class="rb" style="width:' + (x.rmb / maxR) * 100 + '%"></i></span><span class="ra"><b>' + (inc ? "+" : "") + rmb0(x.rmb) + '</b><small class="usd">' + usd0(x.usd) + "</small></span></li>").join("") +
+        (rs.length > top.length ? '<li class="more">+ ' + (rs.length - top.length) + " more, smaller ones</li>" : "") + "</ul>" +
+        (seeAll ? '<button type="button" class="link-btn see-all" data-see-bizcat="' + esc(cid) + '">See all ' + v.count + " entr" + (v.count === 1 ? "y" : "ies") + " →</button>" : "") + "</details>";
+    }).join("");
+  }
+  // "Where money came from" and "Where money went" side by side, each with its own ring
+  function bizFlowCardsHTML(b, opts) {
+    const ring = (by, total, label) => donutSVG(Object.entries(by).map(([cid, v]) => ({ name: catById(cid).name, color: catById(cid).color, rmb: v.rmb })).sort((x, y) => y.rmb - x.rmb), total, label);
+    const card = (title, by, total, inc, none) => '<div class="card stack"><div class="head"><h2>' + title + '</h2><span class="hint">' + (total > 0 ? (inc ? "+" : "") + rmb0(total) : "") + "</span></div>" +
+      (total > 0 ? '<div class="donut-wrap">' + ring(by, total, title) + "</div><div>" + bizSectionsHTML(by, total, { ...opts, inc, prevBy: opts.prev && (inc ? opts.prev.byInc : opts.prev.byCat), prevTotal: opts.prev && (inc ? opts.prev.inc : opts.prev.spent) }) + "</div>" : '<p class="hint" style="margin:0">' + none + "</p>") + "</div>";
+    return '<div class="report-grid">' + card("Where money came from", b.byInc, b.inc, true, "No business income " + opts.when + ".") + card("Where money went", b.byCat, b.spent, false, "No business spending " + opts.when + ".") + "</div>";
+  }
+  function bizHeroHTML(label, b, line) {
+    return '<div class="card report-hero"><div class="label">' + label + '</div><div class="total' + (b.profit < 0 ? " up" : "") + '" data-v="' + b.profit + '">' + rmb0(b.profit) + '</div><div class="total-alt usd">' + usd(b.profitU) + "</div>" +
+      '<div class="sum-line"><span class="inc">Income <b>+' + rmb0(b.inc) + '</b></span><span>Spent <b class="out-amt">' + rmb0(b.spent) + "</b></span>" + (b.inc > 0 ? "<span>Profit margin <b>" + pct(b.profit, b.inc) + "%</b></span>" : "") + "</div>" + (line ? '<div class="line">' + line + "</div>" : "") + "</div>";
+  }
+  function bizMonthHTML(key) {
+    const b = statsFor(key).biz, pb = statsFor(shiftMonth(key, -1)).biz, mName = monthName(key);
+    if (!b.count) return '<div class="card empty-state"><h3>No business entries in ' + esc(mName) + "</h3>Add business income or a business expense with the + button (switch it to Business). This page then shows where business money came from and where it went.</div>";
+    const dp = b.profit - pb.profit;
+    const line = pb.count ? (Math.abs(dp) < 1 ? "Profit about the same as last month" : "Profit " + (dp > 0 ? '<span class="down">▲ ' : '<span class="up">▼ ') + rmb0(Math.abs(dp)) + "</span> vs last month (" + rmb0(pb.profit) + ")") : "";
+    const big = b.list.slice().sort((x, y) => R(y) - R(x)).slice(0, 3);
+    return bizHeroHTML("Business profit in " + esc(mName) + (key === curMonth() ? " so far" : ""), b, line) +
+      bizFlowCardsHTML(b, { prev: pb.count ? pb : null, seeAll: true, when: "this month" }) +
+      (big.length ? '<div class="card"><div class="head"><h2>Biggest business costs</h2></div><div class="entries" style="margin-top:6px">' + big.map(entryHTML).join("") + "</div></div>" : "");
+  }
+  function bizYearHTML() {
+    const yr = bizYearOf(state.expenses, state.month.slice(0, 4)), cm = curMonth();
+    if (!yr.count) return '<div class="card empty-state"><h3>No business entries in ' + yr.year + "</h3>Add business income or a business expense and this view shows the whole year month by month.</div>";
+    const active = yr.months.filter((m) => m.count), max = Math.max(1, ...yr.months.map((m) => Math.max(m.inc, m.spent)));
+    const best = active.reduce((a, m) => (!a || m.profit > a.profit ? m : a), null);
+    const bars = yr.months.map((m, i) => '<button type="button" class="ybar' + (m.key === state.month ? " sel" : "") + '" style="--i:' + i + '" data-biz-month="' + m.key + '"' + (m.key > cm && !m.count ? " disabled" : "") + ' title="' + esc(monthName(m.key)) + ": profit " + rmb0(m.profit) + '"><span class="yv">' + (m.count ? (m.profit < 0 ? "−" + compactRmb(-m.profit) : compactRmb(m.profit)) : "") + '</span><span class="yb">' + (m.inc > 0 ? '<i class="ghost" style="height:' + (m.inc / max) * 100 + '%"></i>' : "") + '<i style="height:' + (m.spent / max) * 100 + '%"></i></span><span class="yl">' + monthName(m.key, { month: "short" }) + "</span></button>").join("");
+    const line = active.length > 1 && best ? "About " + rmb0(yr.profit / active.length) + " profit a month · best month " + esc(monthName(best.key, { month: "long" })) + " (" + rmb0(best.profit) + ")" : "";
+    return bizHeroHTML("Business profit in " + yr.year + (yr.year === cm.slice(0, 4) ? " so far" : ""), yr, line) +
+      '<div class="card stack"><div class="head"><h2>Month by month</h2><span class="hint">green = income, dark = spent · tap a month</span></div><div class="ybars">' + bars + "</div></div>" +
+      bizFlowCardsHTML(yr, { prev: null, seeAll: false, when: "this year" });
+  }
+  function bizReportHTML(key) {
+    const toggle = '<div class="mode-row on-bg"><div class="seg" role="group" aria-label="Business report period"><button type="button" data-biz-mode="month" aria-pressed="' + (state.bizMode !== "year") + '">Month</button><button type="button" data-biz-mode="year" aria-pressed="' + (state.bizMode === "year") + '">Year</button></div></div>';
+    return scopeBarHTML() + toggle + (state.bizMode === "year" ? bizYearHTML() : bizMonthHTML(key));
+  }
+  function bindBizReport(el) {
+    el.querySelectorAll("[data-biz-mode]").forEach((b) => (b.onclick = () => { const snap = snapshotBars(el); state.bizMode = b.dataset.bizMode === "year" ? "year" : "month"; renderReport(); morphBars(el, snap); }));
+    el.querySelectorAll("[data-biz-month]").forEach((b) => (b.onclick = () => { state.month = b.dataset.bizMonth; state.bizMode = "month"; renderAll(); window.scrollTo({ top: 0 }); }));
+    el.querySelectorAll("[data-see-bizcat]").forEach((b) => (b.onclick = () => { state.scope = "business"; state.catFilter = b.dataset.seeBizcat; state.homeView = "list"; state.selDay = null; setView("home"); }));
+    scrubBars(el);
   }
   function renderReport() {
     const key = state.month, s = statsFor(key), prev = statsFor(shiftMonth(key, -1));
     const el = $("v-report");
-    const animKey = state.reportMode + "|" + (state.reportMode === "week" ? weekStart() : state.reportMode === "day" ? dayOf() : key);
-    const toggle = '<div class="mode-row on-bg"><div class="seg" role="group" aria-label="Report period"><button type="button" data-mode="day" aria-pressed="' + (state.reportMode === "day") + '">Day</button><button type="button" data-mode="week" aria-pressed="' + (state.reportMode === "week") + '">Week</button><button type="button" data-mode="month" aria-pressed="' + (state.reportMode === "month") + '">Month</button><button type="button" data-mode="year" aria-pressed="' + (state.reportMode === "year") + '">Year</button></div></div>';
+    const animKey = (state.scope === "business" ? "biz-" + state.bizMode + "|" + key : state.reportMode + "|" + (state.reportMode === "week" ? weekStart() : state.reportMode === "day" ? dayOf() : key));
+    const toggle = scopeBarHTML() + '<div class="mode-row on-bg"><div class="seg" role="group" aria-label="Report period"><button type="button" data-mode="day" aria-pressed="' + (state.reportMode === "day") + '">Day</button><button type="button" data-mode="week" aria-pressed="' + (state.reportMode === "week") + '">Week</button><button type="button" data-mode="month" aria-pressed="' + (state.reportMode === "month") + '">Month</button><button type="button" data-mode="year" aria-pressed="' + (state.reportMode === "year") + '">Year</button></div></div>';
     if (!state.loaded) { el.innerHTML = '<div class="card">' + skeletonRows(4) + "</div>"; return; }
     if (state.taxOpen && isIntl()) { el.innerHTML = taxScreenHTML(); bindTax(el); bindEntries(el); return; }
-    if (state.reportMode === "year") { el.innerHTML = toggle + yearHTML(); bindMode(el); heroCount(el); playOnView(el, animKey); return; }
-    if (state.reportMode === "day") { el.innerHTML = toggle + dayReportHTML(); bindMode(el); bindDay(el); bindRunCharts(el); bindEntries(el); heroCount(el); playOnView(el, animKey); return; }
-    if (state.reportMode === "week") { el.innerHTML = toggle + weekReportHTML(); bindMode(el); bindWeek(el); bindRunCharts(el); bindEntries(el); heroCount(el); playOnView(el, animKey); return; }
+    if (state.scope === "business") { el.innerHTML = bizReportHTML(key); bindScopeBar(el); bindBizReport(el); bindEntries(el); heroCount(el); playOnView(el, animKey); return; }
+    if (state.reportMode === "year") { el.innerHTML = toggle + yearHTML(); bindScopeBar(el); bindMode(el); heroCount(el); playOnView(el, animKey); return; }
+    if (state.reportMode === "day") { el.innerHTML = toggle + dayReportHTML(); bindScopeBar(el); bindMode(el); bindDay(el); bindRunCharts(el); bindEntries(el); heroCount(el); playOnView(el, animKey); return; }
+    if (state.reportMode === "week") { el.innerHTML = toggle + weekReportHTML(); bindScopeBar(el); bindMode(el); bindWeek(el); bindRunCharts(el); bindEntries(el); heroCount(el); playOnView(el, animKey); return; }
     const week = key === curMonth() ? weekHTML() : "";
     if (!s.count) {
-      el.innerHTML = toggle + week + '<div class="card empty-state"><h3>No ' + (s.biz.count ? "personal " : "") + "report for " + esc(monthName(key)) + ' yet</h3>Add expenses during the month. This page then shows where your money went and why.</div>' + bizCardHTML(s.biz, key);
-      bindMode(el); bindBiz(el); return;
+      el.innerHTML = toggle + week + '<div class="card empty-state"><h3>No ' + (s.biz.count ? "personal " : "") + "report for " + esc(monthName(key)) + ' yet</h3>Add expenses during the month. This page then shows where your money went and why.</div>' + bizCardHTML(s.biz);
+      bindScopeBar(el); bindMode(el); return;
     }
     const inc = s.inc;
     const flexSoFar = s.list.filter((e) => !isFixed(e)).reduce((a, e) => a + R(e), 0);
@@ -1996,7 +2062,7 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, monthList as month
           "<div>" + Object.entries(s.byInc).sort((a, b) => b[1].rmb - a[1].rmb).map(([cid, v]) => { const c = catById(cid); return '<div class="yrow">' + tile(c, "tile sm") + '<span class="name">' + esc(c.name) + "<small>" + esc(reasonsFor(v.items).filter((r) => r.label !== NO_REASON).slice(0, 2).map((r) => r.label).join(", ") || nOf(v.count, "entry", "entries")) + '</small></span><span class="pct">' + pct(v.rmb, s.inc) + '%</span><span class="amt inc-amt">+' + rmb0(v.rmb) + '<small class="usd">' + usd0(v.usd) + "</small></span></div>"; }).join("") + "</div>"
           : '<p class="hint" style="margin:0">Add income with the + button to see what is left and your savings rate.</p>') + "</div>";
     }
-    html += bizCardHTML(s.biz, key);
+    html += bizCardHTML(s.biz);
     html += '<div class="card stmt-card"><div style="min-width:0"><h2 style="font-size:17px;font-weight:800">Monthly statement</h2><p class="hint" style="margin:2px 0 0">A clean PDF of ' + esc(monthName(key, { month: "long" })) + ": where money came from, where it went, debts and every entry. Print it, share it or save it to Files.</p></div>" +
       '<button type="button" class="btn primary" id="stmt-go">Download PDF</button></div>';
     html += reviewCardHTML(key);
@@ -2028,7 +2094,7 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, monthList as month
     bindMode(el);
     bindRunCharts(el);
     bindReview(el, key);
-    bindBiz(el);
+    bindScopeBar(el);
     heroCount(el);
     playOnView(el, animKey);
     const to = el.querySelector("#r-tax-open"); if (to) to.onclick = openTax;

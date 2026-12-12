@@ -16,7 +16,8 @@ Firebase project `money-91f6a` (email/password sign-in, Firestore, rules in `fir
   - Left = income − spent − saved. Savings count as saved, not spent. Debts never touch monthly totals.
   - **Business** entries (`biz: true`, Personal/Business switch on the add form) are kept apart: never in personal totals
     (Left, spent, limits, food, Day/Week/Month reports), only in their own numbers (`bizStatsOf`, `statsOf().biz`: income, spent, profit).
-    They still move their wallet. Home has a Personal | Business switch (shown once a business entry exists); Report → Month has a Business card.
+    They still move their wallet. Home and Report share one Personal | Business switch (`state.scope`, shown once a business entry exists).
+    The Business report (Month | Year, `state.bizMode`; `bizYearOf`) shows profit, where money came from and where it went (sections open to their reasons).
   - A wallet changes only for things dated after its balance was set (`afterSet`). Dollar wallets keep dollars;
     a move between ¥ and $ wallets stores the amount the owner really received (`amountTo`).
 - **Defaults:** new entries start on ¥ and **Alipay**. Every entry starts in yuan. (Chinese mode; see Modes.)

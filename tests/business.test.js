@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { statsOf, bizStatsOf, isBiz, isSpend, isSave, isOut, walletBalance, spendProblem } from "../src/lib/ledger.js";
+import { statsOf, bizStatsOf, bizYearOf, isBiz, isSpend, isSave, isOut, walletBalance, spendProblem } from "../src/lib/ledger.js";
 import { buildEntry, billEntry } from "../src/lib/records.js";
 import { normalizeConfig } from "../src/lib/config.js";
 import { weekStats } from "../src/lib/report.js";
@@ -95,5 +95,26 @@ describe("building business entries", () => {
     expect(c.bills[1].biz).toBeUndefined();
     expect(billEntry(c.bills[0], "2026-12-01", RATE, "need", 1).biz).toBe(true);
     expect(billEntry(c.bills[1], "2026-12-02", RATE, "need", 1).biz).toBeUndefined();
+  });
+});
+
+describe("a year of business", () => {
+  it("adds up each month and the whole year, leaving personal entries out", () => {
+    const more = expenses.concat([
+      exp({ id: "b4", date: "2026-03-10", rmb: 2000, cat: "sidejob", type: "income", kind: "income", biz: true }),
+      exp({ id: "b5", date: "2026-03-11", rmb: 2500.5, cat: "other", biz: true }),
+      exp({ id: "b6", date: "2025-12-30", rmb: 999, cat: "sidejob", type: "income", kind: "income", biz: true })
+    ]);
+    const y = bizYearOf(more, 2026);
+    expect(y.months).toHaveLength(12);
+    expect(y.months[2]).toMatchObject({ key: "2026-03", inc: 2000, spent: 2500.5, count: 2 });
+    expect(y.months[2].profit).toBeCloseTo(-500.5, 2);
+    expect(y.months[11].count).toBe(3);
+    expect(y.months[0].count).toBe(0);
+    expect(y.count).toBe(5);
+    expect(y.inc).toBe(10000);
+    expect(y.spent).toBeCloseTo(2573.3, 2);
+    expect(y.byInc.sidejob.count).toBe(2);
+    expect(y.byCat.other.rmb).toBe(2500.5);
   });
 });

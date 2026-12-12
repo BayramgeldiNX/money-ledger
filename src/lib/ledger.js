@@ -67,6 +67,13 @@ export function bizStatsOf(list) {
   return b;
 }
 
+// A year of business: each month's numbers (keys "YYYY-01".."YYYY-12"), plus the year's totals and sections.
+export function bizYearOf(expenses, year) {
+  const y = String(year);
+  const months = Array.from({ length: 12 }, (_, i) => { const key = y + "-" + String(i + 1).padStart(2, "0"); return { key, ...bizStatsOf(monthList(expenses, key)) }; });
+  return { year: y, months, ...bizStatsOf(expenses.filter((e) => typeof e.date === "string" && e.date.slice(0, 4) === y)) };
+}
+
 // Personal month: all = personal entries; list = spending only (no income, no savings). rmb/usd = spent.
 // biz = the month's business numbers (bizStatsOf), never mixed into the personal ones.
 export function statsOf(expenses, key) {
