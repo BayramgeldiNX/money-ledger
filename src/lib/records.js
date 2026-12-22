@@ -13,12 +13,14 @@ export const amountsOf = (amount, currency, rate) => ({
 
 // An entry. `rate` is the rate the entry keeps (an edit keeps its own). Income has kind "income" and type "income".
 // A business entry carries biz: true (personal entries carry nothing); a business expense is never savings.
-export function buildEntry({ date, amount, currency, rate, cat, kind, reason, method, note = "", createdAt, income = false, biz = false, bill = false, billId, rateGuess = false, tax = 0, tip = 0 }) {
+// `fee` = the commission inside the amount (see lib/fee.js), in the entry's currency.
+export function buildEntry({ date, amount, currency, rate, cat, kind, reason, method, note = "", createdAt, income = false, biz = false, bill = false, billId, rateGuess = false, tax = 0, tip = 0, fee = 0 }) {
   const e = { date, amount: round2(amount), currency, rate, ...amountsOf(amount, currency, rate), cat, kind: income ? "income" : biz && kind === "save" ? "need" : kind, reason, method, note, createdAt };
   if (income) e.type = "income";
   if (biz) e.biz = true;
   if (Number(tax) > 0) e.tax = round2(Number(tax));
   if (Number(tip) > 0) e.tip = round2(Number(tip));
+  if (Number(fee) > 0) e.fee = round2(Number(fee));
   if (bill) { e.bill = true; e.billId = billId; }
   if (rateGuess) e.rateGuess = true;
   return e;

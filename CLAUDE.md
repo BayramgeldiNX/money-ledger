@@ -18,6 +18,9 @@ Firebase project `money-91f6a` (email/password sign-in, Firestore, rules in `fir
     (Left, spent, limits, food, Day/Week/Month reports), only in their own numbers (`bizStatsOf`, `statsOf().biz`: income, spent, profit).
     They still move their wallet. Home and Report share one Personal | Business switch (`state.scope`, shown once a business entry exists).
     The Business report (Month | Year, `state.bizMode`; `bizYearOf`) shows profit, where money came from and where it went (sections open to their reasons).
+  - **Commission** (`fee`, in the entry's currency; `src/lib/fee.js`): "+ Commission" on the add form, an amount or a % of the price, for expense and income, personal and business.
+    The amount is what really moved: expense = price + commission, income = what was sent − commission, so totals, wallets and limits count it by themselves.
+    "Commission paid" cards (`feeStatsOf`: total, per payment method) sit in the personal and business reports, month and year; the statement and CSV show it too.
   - A wallet changes only for things dated after its balance was set (`afterSet`). Dollar wallets keep dollars;
     a move between ¥ and $ wallets stores the amount the owner really received (`amountTo`).
 - **Defaults:** new entries start on ¥ and **Alipay**. Every entry starts in yuan. (Chinese mode; see Modes.)
@@ -57,7 +60,7 @@ Firebase project `money-91f6a` (email/password sign-in, Firestore, rules in `fir
 - `design/`: icon artwork + `make-icons.ps1`. `scripts/gen-icons.mjs` builds `public/` icons from it (`npm run gen:icons`).
 
 ## Data model (collections in the Artifact; same shape for Firestore)
-- `expenses/{id}`: `{ date, amount, currency, rate, usd, rmb, cat, kind (need|want|save|income), type?: "income", reason, method, note, createdAt, bill?, billId?, rateGuess?, tax?, tip?, biz? }` (`tax`/`tip`: International meals only, same currency as `amount`, which is the total incl. both) (`rateGuess`: saved before this device had the settings; `fixGuessedRates` in `app.js` corrects it, also on `debts`, and removes the mark)
+- `expenses/{id}`: `{ date, amount, currency, rate, usd, rmb, cat, kind (need|want|save|income), type?: "income", reason, method, note, createdAt, bill?, billId?, rateGuess?, tax?, tip?, biz?, fee? }` (`tax`/`tip`: International meals only, same currency as `amount`, which is the total incl. both) (`rateGuess`: saved before this device had the settings; `fixGuessedRates` in `app.js` corrects it, also on `debts`, and removes the mark)
 - `config/main`: `{ rate, rateSetAt, foodLimit, foodCats, categories[], incomeCats[], wallets[], bills[], limits[], later[], lastBackupAt, salesTaxPct }` (`salesTaxPct`: International, fills meal tax; International accounts also get the `taxes` and `tax_refund` sections via `withTaxSections`)
   - wallet `{ id, name, icon, color, methods[], currency, balance, setAt }`; limit `{ id, name, cats[], amount, period: week|month }`;
     waiting-list item `{ id, reason, amount, currency, cat, method, addedAt, forMonth }`.

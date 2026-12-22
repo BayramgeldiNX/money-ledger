@@ -229,6 +229,20 @@
       <div class="tt-row" id="f-tip-custom" hidden><label for="f-tip">Tip amount</label><input class="input" id="f-tip" inputmode="decimal" placeholder="0" aria-label="Tip amount"></div>
       <div class="tt-total" id="f-total" hidden></div>
     </div>
+    <div class="fee-block stack" id="f-feebox">
+      <button type="button" class="link-btn" id="f-fee-add">+ Commission</button>
+      <div class="tt-row" id="f-fee-row" hidden>
+        <label for="f-fee" id="l-fee">Commission</label>
+        <div class="fee-line">
+          <input class="input" id="f-fee" inputmode="decimal" placeholder="0" aria-labelledby="l-fee">
+          <div class="cur-toggle fee-unit" id="f-fee-unit" role="group" aria-label="Commission as an amount or a percent">
+            <button type="button" data-unit="amt" aria-pressed="true" aria-label="Amount">¥</button>
+            <button type="button" data-unit="pct" aria-pressed="false" aria-label="Percent">%</button>
+          </div>
+        </div>
+      </div>
+      <div class="tt-total" id="f-fee-total" hidden></div>
+    </div>
     <div class="stack favs" id="favs" hidden></div>
     <div class="smart" id="smart">
       <div class="smart-row">

@@ -17,6 +17,7 @@ import { openStore, browserStorage } from "./store.js";
 import { KIND_LABEL, normalizeConfig, intlStart, isBlankAccount, withTaxSections } from "./lib/config.js";
 import { hasTaxTip, TAX_CAT, TAX_REASONS, pctOf, mealTotal, mealParts, taxMonth, taxYear, taxEntries } from "./lib/tip.js";
 import { uid } from "./lib/ids.js";
+import { feeOf, feeIn, feeStatsOf, feeFromForm, withFee, baseOf } from "./lib/fee.js";
 import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthList as monthListOf, wCur, afterSet, spendProblem, moneyOn, walletBalanceOn, walletMoves as walletMovesOf, inWalletCur as inWalletCurOf, wToRmb as wToRmbOf, cleanExpenses, cleanDebts, cleanTransfers, backupProblem, settingsToSave, withRealRate } from "./lib/ledger.js";
 
 (function () {
@@ -577,7 +578,9 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
   }
   async function quickAdd(src, btn) {
     const rate = state.config.rate, { currency: cur, amount } = repeatOf(src);
-    const e = buildEntry({ date: todayISO(), amount, currency: cur, rate, cat: src.cat, kind: src.kind || catById(src.cat).kind, reason: src.reason, biz: isBiz(src),
+    // the commission comes along in the same money as the amount (an International repeat is in dollars)
+    const fee = round2(feeIn(src, cur));
+    const e = buildEntry({ date: todayISO(), amount, currency: cur, rate, cat: src.cat, kind: src.kind || catById(src.cat).kind, reason: src.reason, biz: isBiz(src), fee,
       method: src.method && (!isIntl() || allMethods().includes(src.method)) ? src.method : state.form.method, createdAt: Date.now(), rateGuess: isRateGuess() });
     const short = spendProblem(e, walletData(), rate, null);
     if (short) { toast(shortText(short), true); return; }
@@ -834,7 +837,31 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
     const bad = !(tax >= 0) || !(tip >= 0);
     return { on: true, bill, tax: bad ? 0 : tax, tip: bad ? 0 : tip, total: bill > 0 ? mealTotal(bill, tax, tip) : 0, bad };
   }
-  function updateTaxTip() {
+  // Commission (card or service fee), for expenses and income, personal and business. The amount box is the price
+  // (or what was sent); the commission is added to an expense and taken off income. The money rules are in src/lib/fee.js.
+  // { base, fee, amount, bad }: base = the amount box (with tax and tip), amount = what the entry keeps
+  function formTotal() {
+    const base = taxTipOf().total, income = state.form.type === "income";
+    const f = state.form.feeOn ? feeFromForm($("f-fee").value, state.form.feeUnit, base, income) : { fee: 0, bad: false };
+    return { base, fee: f.fee, bad: f.bad, amount: base > 0 ? withFee(base, f.fee, income) : 0 };
+  }
+  function updateFee() {
+    const on = !!state.form.feeOn, income = state.form.type === "income", sym = state.form.currency === "USD" ? "$" : "¥";
+    $("f-fee-add").hidden = on;
+    $("f-fee-row").hidden = !on;
+    const ub = $("f-fee-unit").querySelector('[data-unit="amt"]');
+    if (ub.textContent !== sym) ub.textContent = sym;
+    $("f-fee-unit").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.unit === (state.form.feeUnit || "amt"))));
+    $("l-fee").textContent = income ? "Commission taken off" : "Commission";
+    $("f-fee").placeholder = state.form.feeUnit === "pct" ? "e.g. 3" : "0";
+    const t = formTotal(), line = $("f-fee-total"), m = (n) => esc(typedText(n, state.form.currency));
+    if (!on || !(t.base > 0) || (!t.bad && !(t.fee > 0))) { line.hidden = true; return; }
+    line.hidden = false;
+    line.innerHTML = t.bad ? '<span class="up">' + (income && t.fee > 0 ? "The commission is more than what came in." : "Use a number, like 3 or 2.5.") + "</span>"
+      : m(t.base) + (income ? " − " : " + ") + m(t.fee) + " commission = <strong" + (income ? ' class="inc-amt">' : ' class="out-amt">') + m(t.amount) + "</strong> " + (income ? "received" : "paid");
+  }
+  function updateTaxTip() { updateTaxTipRows(); updateFee(); }
+  function updateTaxTipRows() {
     const box = $("f-taxtip"), on = taxTipOn();
     box.hidden = !on;
     const tr = $("f-tax-reasons"), isTax = state.form.type !== "income" && state.form.cat === TAX_CAT;
@@ -868,7 +895,7 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
   function setCurrency(cur) {
     if (isIntl()) cur = "USD";
     state.form.currency = cur;
-    document.querySelectorAll(".cur-toggle button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cur === cur)));
+    document.querySelectorAll(".cur-toggle button[data-cur]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cur === cur)));
     renderConvert();
   }
   function currentRate() {
@@ -888,6 +915,7 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
     state.editId = null; state.form.cat = null; state.form.kindTouched = false; state.form.fromLater = null;
     $("f-amount").value = ""; $("f-reason").value = ""; $("f-note").value = "";
     state.form.tipSel = "none"; state.form.taxTouched = false; $("f-tax").value = ""; $("f-tip").value = "";
+    state.form.feeOn = false; state.form.feeUnit = "amt"; $("f-fee").value = "";
     $("f-date").value = todayISO();
     setKind("need", false);
     // a new entry starts on Personal, or on Business while Home is showing business
@@ -1046,7 +1074,7 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
   // live warning in the add form when an entry would pass one of your limits
   function updateShopWarn() {
     const box = $("f-shop"); if (!box) return;
-    const n = taxTipOf().total, btn = $("f-submit"), base = state.editId ? "Save changes" : "Save";
+    const n = formTotal().amount, btn = $("f-submit"), base = state.editId ? "Save changes" : "Save";
     const lims = (state.config.limits || []).filter((l) => state.form.cat && l.cats.includes(state.form.cat));
     if (!lims.length || state.form.type === "income" || state.form.biz || !(n > 0)) { box.hidden = true; btn.textContent = base; return; }
     const date = $("f-date").value || todayISO(), amt = mainOf(n, state.form.currency, currentRate());
@@ -1093,7 +1121,10 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
       state.form.taxTouched = true; $("f-tax").value = meal.tax || "";
       if (meal.tip > 0) { state.form.tipSel = "custom"; $("f-tip").value = meal.tip; }
     }
-    $("f-amount").value = meal && (meal.tax || meal.tip) ? meal.bill : formAmount(e);
+    // the commission is in the form's money (an International form is always dollars)
+    const fee = round2(feeIn(e, isIntl() || e.currency === "USD" ? "USD" : "RMB"));
+    if (fee > 0) { state.form.feeOn = true; $("f-fee").value = fee; }
+    $("f-amount").value = meal && (meal.tax || meal.tip) ? round2(meal.bill - fee) : baseOf(formAmount(e), fee, isInc(e));
     $("f-date").value = e.date;
     $("f-reason").value = e.reason || "";
     $("f-note").value = e.note || "";
@@ -1138,11 +1169,12 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
   async function submitForm(ev) {
     ev.preventDefault();
     const msg = $("f-msg");
-    const tt = taxTipOf();
-    const amount = tt.on ? tt.total : parseAmt($("f-amount").value);
+    const tt = taxTipOf(), ft = formTotal();
     const income = state.form.type === "income";
-    if (!(round2(amount) > 0)) { msg.textContent = income ? "Enter how much you received." : "Enter how much you spent."; shakeAmount(); $("f-amount").focus(); return; }
+    if (!(round2(ft.base) > 0)) { msg.textContent = income ? "Enter how much you received." : "Enter how much you spent."; shakeAmount(); $("f-amount").focus(); return; }
     if (tt.bad) { msg.textContent = "Check the tax and tip. Use numbers, like 3.55."; return; }
+    if (ft.bad) { msg.textContent = income && ft.fee > 0 ? "The commission is more than what came in." : "Check the commission. Use a number, like 3 or 2.5."; $("f-fee").focus(); return; }
+    const amount = ft.amount;
     if (!state.form.cat) { msg.textContent = income ? "Pick where the money came from." : "Pick what it was for."; return; }
     const date = $("f-date").value || todayISO();
     if (!saneDate(date)) { $("more").open = true; msg.textContent = "Check the date. The year looks wrong."; return; }
@@ -1154,7 +1186,7 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
     const e = buildEntry({
       date, amount, currency: cur, rate, cat: state.form.cat, kind: state.form.kind, income, biz: state.form.biz,
       reason: $("f-reason").value.trim(), method: state.form.method, note: $("f-note").value.trim(),
-      tax: tt.tax, tip: tt.tip,
+      tax: tt.tax, tip: tt.tip, fee: ft.fee,
       createdAt: existing && existing.createdAt ? existing.createdAt : Date.now(),
       bill: !!(existing && existing.bill), billId: existing && existing.billId, rateGuess: isRateGuess(existing)
     });
@@ -1194,8 +1226,9 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
   const entryTime = (e) => { if (!e.createdAt) return ""; const t = new Date(e.createdAt); return isoOf(t) === e.date ? t.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : ""; };
   // "incl. $3.55 tax · $8 tip" under a meal that has them (International only)
   function inclHTML(e) {
-    if (!isIntl() || isInc(e)) return "";
-    const parts = [Number(e.tax) > 0 ? usd0(e.tax) + " tax" : "", Number(e.tip) > 0 ? usd0(e.tip) + " tip" : ""].filter(Boolean);
+    const fee = feeOf(e) > 0 ? typedText(feeOf(e), e.currency, e.rate) + " commission" : "";
+    if (isInc(e)) return fee ? '<div class="incl">after ' + esc(fee) + "</div>" : "";
+    const parts = (isIntl() ? [Number(e.tax) > 0 ? usd0(e.tax) + " tax" : "", Number(e.tip) > 0 ? usd0(e.tip) + " tip" : ""] : []).concat([fee]).filter(Boolean);
     return parts.length ? '<div class="incl">incl. ' + esc(parts.join(" · ")) + "</div>" : "";
   }
   function entryHTML(e, withTime) {
@@ -1949,6 +1982,23 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
     el.querySelector("#tax-prev").onclick = () => $("m-prev").click();
     el.querySelector("#tax-next").onclick = () => $("m-next").click();
   }
+  // ---------- Commission ----------
+  // How much commission (card and service fees) was paid. It is already inside the totals (lib/fee.js);
+  // this card only shows it: a month and its year (month view) or a year, per payment method, and the latest entries.
+  const feeYearList = (year, biz) => state.expenses.filter((e) => typeof e.date === "string" && e.date.slice(0, 4) === year && isBiz(e) === biz);
+  function feeCardHTML(month, year, yearLabel) {
+    if (!year.count) return "";
+    const f = month || year;
+    const cell = (l, v, u) => '<div><div class="lbl">' + l + '</div><div class="val out-amt">' + rmb0(v) + '<small class="usd">' + usd0(u) + "</small></div></div>";
+    const cells = (month ? cell("This month", month.total, month.totalU) + cell("This year", year.total, year.totalU) : cell("In " + esc(yearLabel), year.total, year.totalU)) +
+      '<div><div class="lbl">' + (month ? "Times this month" : "Times") + '</div><div class="val">' + f.count + "</div></div>";
+    const methods = Object.entries(f.byMethod).sort((a, b) => b[1].rmb - a[1].rmb).map(([k, v]) => "<div><span>" + esc(k) + " · " + nOf(v.count, "time", "times") + "</span><b>" + rmb0(v.rmb) + "</b></div>").join("");
+    const list = f.items.slice(0, 5);
+    return '<div class="card stack fee-card"><div class="head"><h2>Commission paid</h2><span class="hint">card and service fees</span></div><div class="flow biz-flow">' + cells + "</div>" +
+      (f.count ? '<div class="fee-methods">' + methods + '</div><div class="entries">' + list.map(entryHTML).join("") + "</div>" + (f.items.length > list.length ? '<p class="hint" style="margin:0">+ ' + (f.items.length - list.length) + " more</p>" : "")
+        : '<p class="hint" style="margin:0">No commission this month.</p>') + "</div>";
+  }
+
   // ---------- Business report ----------
   // Business money has its own report: profit, where it came from and where it went, by month or by year.
   // It never mixes with the personal report; the Personal | Business switch (shared with Home) picks the side.
@@ -2006,6 +2056,7 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
     const big = b.list.slice().sort((x, y) => R(y) - R(x)).slice(0, 3);
     return bizHeroHTML("Business profit in " + esc(mName) + (key === curMonth() ? " so far" : ""), b, line) +
       bizFlowCardsHTML(b, { prev: pb.count ? pb : null, seeAll: true, when: "this month" }) +
+      feeCardHTML(feeStatsOf(b.all), feeStatsOf(feeYearList(key.slice(0, 4), true))) +
       (big.length ? '<div class="card"><div class="head"><h2>Biggest business costs</h2></div><div class="entries" style="margin-top:6px">' + big.map(entryHTML).join("") + "</div></div>" : "");
   }
   function bizYearHTML() {
@@ -2017,7 +2068,8 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
     const line = active.length > 1 && best ? "About " + rmb0(yr.profit / active.length) + " profit a month · best month " + esc(monthName(best.key, { month: "long" })) + " (" + rmb0(best.profit) + ")" : "";
     return bizHeroHTML("Business profit in " + yr.year + (yr.year === cm.slice(0, 4) ? " so far" : ""), yr, line) +
       '<div class="card stack"><div class="head"><h2>Month by month</h2><span class="hint">green = income, dark = spent · tap a month</span></div><div class="ybars">' + bars + "</div></div>" +
-      bizFlowCardsHTML(yr, { prev: null, seeAll: false, when: "this year" });
+      bizFlowCardsHTML(yr, { prev: null, seeAll: false, when: "this year" }) +
+      feeCardHTML(null, feeStatsOf(yr.all), yr.year);
   }
   function bizReportHTML(key) {
     const toggle = '<div class="mode-row on-bg"><div class="seg" role="group" aria-label="Business report period"><button type="button" data-biz-mode="month" aria-pressed="' + (state.bizMode !== "year") + '">Month</button><button type="button" data-biz-mode="year" aria-pressed="' + (state.bizMode === "year") + '">Year</button></div></div>';
@@ -2037,7 +2089,7 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
     if (!state.loaded) { el.innerHTML = '<div class="card">' + skeletonRows(4) + "</div>"; return; }
     if (state.taxOpen && isIntl()) { el.innerHTML = taxScreenHTML(); bindTax(el); bindEntries(el); return; }
     if (state.scope === "business") { el.innerHTML = bizReportHTML(key); bindScopeBar(el); bindBizReport(el); bindEntries(el); heroCount(el); playOnView(el, animKey); return; }
-    if (state.reportMode === "year") { el.innerHTML = toggle + yearHTML(); bindScopeBar(el); bindMode(el); heroCount(el); playOnView(el, animKey); return; }
+    if (state.reportMode === "year") { const y = key.slice(0, 4); el.innerHTML = toggle + yearHTML() + feeCardHTML(null, feeStatsOf(feeYearList(y, false)), y); bindScopeBar(el); bindMode(el); bindEntries(el); heroCount(el); playOnView(el, animKey); return; }
     if (state.reportMode === "day") { el.innerHTML = toggle + dayReportHTML(); bindScopeBar(el); bindMode(el); bindDay(el); bindRunCharts(el); bindEntries(el); heroCount(el); playOnView(el, animKey); return; }
     if (state.reportMode === "week") { el.innerHTML = toggle + weekReportHTML(); bindScopeBar(el); bindMode(el); bindWeek(el); bindRunCharts(el); bindEntries(el); heroCount(el); playOnView(el, animKey); return; }
     const week = key === curMonth() ? weekHTML() : "";
@@ -2062,6 +2114,7 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
           "<div>" + Object.entries(s.byInc).sort((a, b) => b[1].rmb - a[1].rmb).map(([cid, v]) => { const c = catById(cid); return '<div class="yrow">' + tile(c, "tile sm") + '<span class="name">' + esc(c.name) + "<small>" + esc(reasonsFor(v.items).filter((r) => r.label !== NO_REASON).slice(0, 2).map((r) => r.label).join(", ") || nOf(v.count, "entry", "entries")) + '</small></span><span class="pct">' + pct(v.rmb, s.inc) + '%</span><span class="amt inc-amt">+' + rmb0(v.rmb) + '<small class="usd">' + usd0(v.usd) + "</small></span></div>"; }).join("") + "</div>"
           : '<p class="hint" style="margin:0">Add income with the + button to see what is left and your savings rate.</p>') + "</div>";
     }
+    html += feeCardHTML(feeStatsOf(s.all), feeStatsOf(feeYearList(key.slice(0, 4), false)));
     html += bizCardHTML(s.biz);
     html += '<div class="card stmt-card"><div style="min-width:0"><h2 style="font-size:17px;font-weight:800">Monthly statement</h2><p class="hint" style="margin:2px 0 0">A clean PDF of ' + esc(monthName(key, { month: "long" })) + ": where money came from, where it went, debts and every entry. Print it, share it or save it to Files.</p></div>" +
       '<button type="button" class="btn primary" id="stmt-go">Download PDF</button></div>';
@@ -2756,6 +2809,8 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
     if (rate != null) notes.push("Savings rate <b class='" + (rate >= 20 ? "g" : "r") + "'>" + rate + "%</b> of income (saved plus left over).");
     if (prev.rmb > 0) { const d = pctChange(s.rmb, prev.rmb); notes.push("Spending is <b>" + (isSamePct(d) ? "about the same as" : Math.abs(d) + "% " + (d > 0 ? "higher than" : "lower than")) + "</b> " + esc(monthName(shiftMonth(key, -1), { month: "long" })) + " (" + rmb0(prev.rmb) + ")."); }
     if (!s.inc) notes.push("No income was recorded this month.");
+    const pf = feeStatsOf(s.all);
+    if (pf.count) notes.push("Commission paid: <b>" + rmb0(pf.total) + "</b> (" + nOf(pf.count, "entry", "entries") + "), already inside the numbers above.");
     if (notes.length) blocks.push('<div class="s-note">' + notes.join(" ") + "</div>");
 
     // Money in
@@ -2803,7 +2858,7 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
         const c = catById(e.cat), inc = isInc(e);
         return "<tr><td>" + esc(shortDate(e.date)) + '</td><td><span class="tag' + (inc ? " in" : "") + '">' + (inc ? "IN" : "OUT") + '</span></td><td><span class="dot" style="background:' + esc(c.color) + '"></span>' + esc(c.name) + '</td><td class="w">' + esc(e.reason || "—") + '</td><td class="n ' + (inc ? "g" : "") + '"><b>' + (inc ? "+" : "") + rmb(R(e)) + "</b></td></tr>";
       }).join("");
-      blocks.push('<div class="s-sec"><h3>Business <span>kept apart · not in the personal numbers</span></h3><div class="s-kpis">' + kpi("Business income", rmb0(b.inc), u2(b.incU), "g") + kpi("Business spent", rmb0(b.spent), u2(b.spentU)) + kpi("Profit", rmb0(b.profit), u2(b.profitU), b.profit < 0 ? "r" : "") + "</div>" +
+      blocks.push('<div class="s-sec"><h3>Business <span>kept apart · not in the personal numbers</span></h3><div class="s-kpis">' + kpi("Business income", rmb0(b.inc), u2(b.incU), "g") + kpi("Business spent", rmb0(b.spent), u2(b.spentU)) + kpi("Profit", rmb0(b.profit), u2(b.profitU), b.profit < 0 ? "r" : "") + (() => { const bf = feeStatsOf(b.all); return bf.count ? kpi("Commission paid", rmb0(bf.total), u2(bf.totalU), "r") : ""; })() + "</div>" +
         '<table class="s-t"><tbody>' + bizRows + "</tbody></table></div>");
     }
     // All personal entries, oldest first
@@ -2876,8 +2931,8 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
   function toCSV(list) {
     // columns 2, 3, 4, 5 and 11 hold typed text (section, kind, reason, method, note)
     const TEXT = new Set([2, 3, 4, 5, 11]);
-    const head = ["Date", "Type", "Section", "Need/Want", "Reason", "Paid with / received in", "Amount", "Currency", "Rate (CNY per USD)", "RMB", "USD", "Note"];
-    const rows = list.slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.createdAt || 0) - (b.createdAt || 0))).map((e) => [e.date, (isBiz(e) ? "Business " : "") + (isInc(e) ? (isBiz(e) ? "income" : "Income") : isBiz(e) ? "expense" : "Expense"), catById(e.cat).name, isInc(e) || isBiz(e) ? "" : KIND_LABEL[e.kind] || "", e.reason, e.method, e.amount, e.currency, e.rate, e.rmb, e.usd, e.note]);
+    const head = ["Date", "Type", "Section", "Need/Want", "Reason", "Paid with / received in", "Amount", "Currency", "Rate (CNY per USD)", "RMB", "USD", "Note", "Commission (in Amount's currency)"];
+    const rows = list.slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.createdAt || 0) - (b.createdAt || 0))).map((e) => [e.date, (isBiz(e) ? "Business " : "") + (isInc(e) ? (isBiz(e) ? "income" : "Income") : isBiz(e) ? "expense" : "Expense"), catById(e.cat).name, isInc(e) || isBiz(e) ? "" : KIND_LABEL[e.kind] || "", e.reason, e.method, e.amount, e.currency, e.rate, e.rmb, e.usd, e.note, feeOf(e) || ""]);
     return [head].concat(rows).map((r) => r.map((v, i) => csvCell(v, TEXT.has(i))).join(",")).join("\n");
   }
   async function exportCSV(all) {
@@ -2895,7 +2950,11 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
     $("f-date").value = todayISO();
     renderMethodChips();
     setCurrency(state.form.currency);
-    document.querySelectorAll(".cur-toggle button").forEach((b) => (b.onclick = () => { setCurrency(b.dataset.cur); if (window.innerWidth > 640) $("f-amount").focus(); }));
+    document.querySelectorAll(".cur-toggle button[data-cur]").forEach((b) => (b.onclick = () => { setCurrency(b.dataset.cur); if (window.innerWidth > 640) $("f-amount").focus(); }));
+    // commission: the link opens its row; the amount or percent is read on every change
+    $("f-fee-add").onclick = () => { state.form.feeOn = true; updateFee(); $("f-fee").focus(); };
+    $("f-fee").addEventListener("input", () => { $("f-msg").textContent = ""; updateFee(); updateShopWarn(); });
+    $("f-fee-unit").querySelectorAll("button").forEach((b) => (b.onclick = () => { state.form.feeUnit = b.dataset.unit === "pct" ? "pct" : "amt"; updateFee(); updateShopWarn(); }));
     $("f-kind").querySelectorAll("button").forEach((b) => (b.onclick = () => setKind(b.dataset.kind, true)));
     $("f-type").querySelectorAll("button").forEach((b) => (b.onclick = () => { if (state.form.type !== b.dataset.type) setType(b.dataset.type); }));
     $("f-scope").querySelectorAll("button").forEach((b) => (b.onclick = () => { const on = b.dataset.scope === "business"; if (state.form.biz !== on) setBiz(on); }));
