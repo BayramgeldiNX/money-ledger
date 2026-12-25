@@ -13,6 +13,7 @@ import { buildEntry, billEntry, isRateGuess as rateGuessOf, ratesToFix, balanceT
 import { limEntries as limEntriesOf, limSpent as limSpentOf, limStatus, anyOver, laterDue, entryWarning, foodOn as foodOnOf, foodKept } from "./lib/limits.js";
 import { firstEntryDate, daysSoFar, pctChange, isSamePct, monthPace, weekStats as weekStatsOf } from "./lib/report.js";
 import { buildBackup, newEntryCount, planRestore, applyRestorePlan } from "./lib/backup.js";
+import { sectionRanks, TOP_SECTIONS } from "./lib/sections.js";
 import { openStore, browserStorage } from "./store.js";
 import { KIND_LABEL, normalizeConfig, intlStart, isBlankAccount, withTaxSections } from "./lib/config.js";
 import { hasTaxTip, TAX_CAT, TAX_REASONS, pctOf, mealTotal, mealParts, taxMonth, taxYear, taxEntries } from "./lib/tip.js";
@@ -324,10 +325,9 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
     ["home", "report", "wallets", "debts", "limits", "settings"].forEach((k) => { $("v-" + k).hidden = k !== v; $("t-" + k).setAttribute("aria-selected", String(k === v)); });
     const wide = v !== "home";
     ["main", "top-wrap", "tabs-wrap"].forEach((id) => $(id).classList.toggle("wide", wide));
-    // the round + belongs to Home only; other screens have their own add buttons or are for reading
+    // the round + belongs to Home only (on iPhone 17 Pro it sits in the bottom bar, so it stays on every screen); other screens have their own add buttons or are for reading
     $("fab").hidden = v !== "home";
     document.body.classList.toggle("no-fab", v !== "home");
-    $("fab").setAttribute("aria-label", v === "debts" ? "Add a debt" : "Add expense");
     // tapping the Settings tab while already on it must not throw away what you typed
     if (v === "settings" && changed) { state.settingsDirty = false; renderSettings(); }
     if (v !== "limits") state.limEdit = null;
@@ -781,15 +781,27 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
   function renderCatChips() {
     const box = $("f-cats");
     const cats = state.form.type === "income" ? state.config.incomeCats : state.config.categories;
+    // --o and .rest only matter where the sections are an icon grid (iPhone 17 Pro): most used first, the others behind "All"
+    const rank = sectionRanks(cats, state.expenses, addDays(todayISO(), -90));
     box.innerHTML = cats.map((c) =>
-      '<button type="button" class="chip" data-cat="' + esc(c.id) + '" aria-pressed="' + (state.form.cat === c.id) + '">' + tile(c, "ci") + esc(c.name) + "</button>").join("");
+      '<button type="button" class="chip' + (rank[c.id] >= TOP_SECTIONS ? " rest" : "") + '" style="--o:' + rank[c.id] + '" data-cat="' + esc(c.id) + '" aria-pressed="' + (state.form.cat === c.id) + '">' + tile(c, "ci") + esc(c.name) + "</button>").join("");
     box.querySelectorAll(".chip").forEach((b) => (b.onclick = () => { pickCat(b.dataset.cat); softly(b, "chip-picked"); }));
+    $("f-cats-all").hidden = cats.length <= TOP_SECTIONS;
+    showAllCats(false);
+  }
+  function showAllCats(on) {
+    const box = $("f-cats"), btn = $("f-cats-all");
+    box.classList.toggle("all", on);
+    btn.setAttribute("aria-expanded", String(on));
+    btn.textContent = on ? "Show fewer" : "All " + box.querySelectorAll(".chip").length;
   }
   // plays a one-time effect on a tap; it is removed afterwards so it does not replay when the form opens again
   const softly = (el, cls) => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); el.addEventListener("animationend", () => el.classList.remove(cls), { once: true }); };
+  // the wallet's icon in front of a payment method (iPhone 17 Pro only; hidden elsewhere)
+  const methodIcon = (m) => { const w = walletOf(m); return w ? '<span class="ci mi" style="--c:' + esc(w.color) + '">' + icon(w.icon) + "</span>" : ""; };
   function renderMethodChips() {
     const box = $("f-method");
-    box.innerHTML = allMethods().map((m) => '<button type="button" class="chip plain" data-m="' + esc(m) + '" aria-pressed="' + (state.form.method === m) + '">' + esc(m) + "</button>").join("");
+    box.innerHTML = allMethods().map((m) => '<button type="button" class="chip plain" data-m="' + esc(m) + '" aria-pressed="' + (state.form.method === m) + '">' + methodIcon(m) + esc(m) + "</button>").join("");
     box.querySelectorAll(".chip").forEach((b) => (b.onclick = () => {
       state.form.method = b.dataset.m;
       // same buttons, so the colours can ease across instead of jumping
@@ -918,8 +930,8 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
     state.form.feeOn = false; state.form.feeUnit = "amt"; $("f-fee").value = "";
     $("f-date").value = todayISO();
     setKind("need", false);
-    // a new entry starts on Personal, or on Business while Home is showing business
-    state.form.biz = state.view === "home" && state.scope === "business";
+    // a new entry starts on Personal, or on Business while Home or Report is showing business
+    state.form.biz = (state.view === "home" || state.view === "report") && state.scope === "business";
     setType("expense");
     setBiz(state.form.biz);
     setCurrency(curDefault());
@@ -979,7 +991,9 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
       const f = foodOn(today), over = f > fl, ratio = Math.min(f / fl, 1), Rr = 38, C = 2 * Math.PI * Rr, cls = over ? "over" : ratio >= 0.8 ? "warn" : "";
       const days = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6)).map((d) => ({ d, v: foodOn(d) }));
       const logged = days.filter((x) => state.expenses.some((e) => e.date === x.d)), okDays = logged.filter((x) => x.v <= fl).length;
-      html += '<div class="card stack"><div class="head"><h2>Food today</h2><span class="hint">' + esc(listJoin(state.config.foodCats.map((id) => catById(id).name))) + "</span></div>" +
+      html += '<div class="card stack food-card"><div class="head"><h2>Food today</h2><span class="hint">' + esc(listJoin(state.config.foodCats.map((id) => catById(id).name))) + "</span></div>" +
+        // iPhone 17 Pro shows this in place of the ring and the spent amount
+        '<div class="food-hero"><div class="cap">' + (over ? "Over today’s food limit" : "Food left today") + '</div><div class="big' + (over ? " up" : "") + '">' + rmb0(Math.abs(fl - f)) + '</div><div class="usd usd-line">' + usd(Math.abs(fl - f) / state.config.rate) + '</div><div class="track"><div class="fill' + (over ? " over" : cls ? " warn" : "") + '" style="width:' + (ratio * 100).toFixed(1) + '%"></div></div><div class="fh-row"><span>' + rmb0(f) + " spent of " + rmb0(fl) + "</span><span>" + (over ? "Starts fresh tomorrow" : "Starts fresh every day") + "</span></div></div>" +
         '<div class="lim-top"><div class="ring ' + cls + '"><svg viewBox="0 0 92 92" aria-hidden="true"><circle class="bg" cx="46" cy="46" r="' + Rr + '" fill="none" stroke-width="9"/><circle class="fg" cx="46" cy="46" r="' + Rr + '" fill="none" stroke-width="9" stroke-linecap="round" stroke-dasharray="' + C.toFixed(2) + '" stroke-dashoffset="' + (C * (1 - ratio)).toFixed(2) + '"/></svg><div class="center"><div class="v' + ringSize(rmb0(Math.abs(fl - f))) + '" data-v="' + Math.abs(fl - f) + '">' + rmb0(Math.abs(fl - f)) + '</div><div class="s">' + (over ? "over" : "left") + '</div></div><div class="ring-line"><i style="width:' + (ratio * 100).toFixed(1) + '%"></i></div></div>' +
         '<div><div class="lim-big' + (over ? " up" : "") + '">' + rmb0(f) + ' <small>of ' + rmb0(fl) + '</small></div><div class="lim-usd">' + usd(f / state.config.rate) + " of " + usd(fl / state.config.rate) + '</div><div class="hint">' + esc(dayShort(today)) + " · " + (over ? "over by " + rmb0(f - fl) + ". It starts fresh tomorrow." : "starts fresh every day.") + "</div></div></div>" +
         '<div class="lim-days">' + days.map((x) => { const p = Math.min(x.v / fl, 1.25) / 1.25 * 100, dt = new Date(x.d + "T12:00"); return '<div class="ld' + (x.v > fl ? " over" : "") + (x.d === today ? " now" : "") + '" title="' + esc(dayShort(x.d) + ": " + rmb0(x.v)) + '"><span class="ld-v">' + (x.v > 0 ? compactRmb(x.v) : "") + '</span><span class="ld-b"><i style="height:' + p + '%"></i><em style="bottom:' + (100 / 1.25) + '%"></em></span><span class="ld-l">' + esc(dt.toLocaleDateString("en-US", { weekday: "short" })) + "<b>" + dt.getDate() + "</b></span></div>"; }).join("") + "</div>" +
@@ -1075,6 +1089,8 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
   function updateShopWarn() {
     const box = $("f-shop"); if (!box) return;
     const n = formTotal().amount, btn = $("f-submit"), base = state.editId ? "Save changes" : "Save";
+    // "Save ¥32" on iPhone 17 Pro, where the button is always in view
+    btn.dataset.amt = !state.editId && n > 0 ? typedText(n, state.form.currency) : "";
     const lims = (state.config.limits || []).filter((l) => state.form.cat && l.cats.includes(state.form.cat));
     if (!lims.length || state.form.type === "income" || state.form.biz || !(n > 0)) { box.hidden = true; btn.textContent = base; return; }
     const date = $("f-date").value || todayISO(), amt = mainOf(n, state.form.currency, currentRate());
@@ -1089,7 +1105,7 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
       box.innerHTML = "<div><b>Over your " + esc(nm) + " limit.</b> " + (before > l.amount ? "You have already spent " + rmb0(before) + " of your " + rmb0(l.amount) + " this " + word + "." : "You have " + rmb0(Math.max(0, l.amount - before)) + " left of your " + rmb0(l.amount) + " this " + word + ".") +
         " This makes it " + rmb0(after) + ", <b>" + rmb0(after - l.amount) + " over</b>." + (canWait ? " If it is not urgent, wait until next month." : l.period === "week" ? " If it is not urgent, wait until " + esc(dayShort(addDays(w.range.end, 1))) + "." : "") + "</div>" +
         (canWait ? '<button type="button" class="btn" id="f-later">Wait for next month</button>' : "");
-      btn.textContent = state.editId ? "Save changes anyway" : "Save anyway";
+      btn.textContent = state.editId ? "Save changes anyway" : "Save anyway"; btn.dataset.amt = "";
       const fl = $("f-later"); if (fl) fl.onclick = waitForNextMonth;
     } else if (after >= l.amount * 0.8) {
       box.hidden = false; box.className = "shop-warn near";
@@ -1292,7 +1308,7 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
       const spent = foodOn(todayISO()), ratio = Math.min(spent / lim, 1), left = lim - spent;
       const cls = spent > lim ? "over" : ratio >= 0.8 ? "warn" : "", Rr = 38, C = 2 * Math.PI * Rr;
       html += '<div class="food-mini"><div class="ring ' + cls + '"><svg viewBox="0 0 92 92" aria-hidden="true"><circle class="bg" cx="46" cy="46" r="' + Rr + '" fill="none" stroke-width="9"/><circle class="fg" cx="46" cy="46" r="' + Rr + '" fill="none" stroke-width="9" stroke-linecap="round" stroke-dasharray="' + C.toFixed(2) + '" stroke-dashoffset="' + (C * (1 - ratio)).toFixed(2) + '" data-from="' + (ringOff == null ? C : ringOff).toFixed(2) + '"/></svg>' +
-        '<div class="center"><div class="v' + ringSize(rmb0(Math.abs(left))) + '">' + rmb0(Math.abs(left)) + '</div><div class="s">' + (left >= 0 ? "left" : "over") + '</div></div><div class="ring-line"><i style="width:' + (ratio * 100).toFixed(1) + '%"></i></div></div><div class="t">Food today<br>of ' + rmb0(lim) + "</div></div>";
+        '<div class="center"><div class="v' + ringSize(rmb0(Math.abs(left))) + '">' + rmb0(Math.abs(left)) + '</div><div class="s">' + (left >= 0 ? "left" : "over") + '</div></div><div class="ring-line"><i style="width:' + (ratio * 100).toFixed(1) + '%"></i></div></div><div class="t"><span>Food today</span><br><span><i>of </i>' + rmb0(lim) + "</span></div></div>";
     }
     $("summary").innerHTML = html;
     // count the big number from what was shown before, and sweep the food ring to its new level
@@ -2086,6 +2102,7 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
     const el = $("v-report");
     const animKey = (state.scope === "business" ? "biz-" + state.bizMode + "|" + key : state.reportMode + "|" + (state.reportMode === "week" ? weekStart() : state.reportMode === "day" ? dayOf() : key));
     const toggle = scopeBarHTML() + '<div class="mode-row on-bg"><div class="seg" role="group" aria-label="Report period"><button type="button" data-mode="day" aria-pressed="' + (state.reportMode === "day") + '">Day</button><button type="button" data-mode="week" aria-pressed="' + (state.reportMode === "week") + '">Week</button><button type="button" data-mode="month" aria-pressed="' + (state.reportMode === "month") + '">Month</button><button type="button" data-mode="year" aria-pressed="' + (state.reportMode === "year") + '">Year</button></div></div>';
+    el.dataset.mode = state.scope === "business" ? "business" : state.reportMode;
     if (!state.loaded) { el.innerHTML = '<div class="card">' + skeletonRows(4) + "</div>"; return; }
     if (state.taxOpen && isIntl()) { el.innerHTML = taxScreenHTML(); bindTax(el); bindEntries(el); return; }
     if (state.scope === "business") { el.innerHTML = bizReportHTML(key); bindScopeBar(el); bindBizReport(el); bindEntries(el); heroCount(el); playOnView(el, animKey); return; }
@@ -2108,7 +2125,7 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
     if (s.inc > 0 || s.saved > 0) {
       const cell = (l, v, u, cls) => '<div><div class="lbl">' + l + '</div><div class="val' + (cls ? " " + cls : "") + '">' + rmb0(v) + '<small class="usd">' + usd0(u) + "</small></div></div>";
       const rate = s.inc > 0 ? pct(s.inc - s.rmb, s.inc) : 0;
-      html += '<div class="card stack"><div class="head"><h2>Income vs spending</h2></div><div class="flow">' +
+      html += '<div class="card stack flow-card"><div class="head"><h2>Income vs spending</h2></div><div class="flow">' +
         cell("Income", s.inc, s.incU, "inc") + cell("Spent", s.rmb, s.usd, "out-amt") + cell("Saved", s.saved, s.savedU) + cell("Left", s.left, s.leftU, s.left < 0 ? "up" : "") + "</div>" +
         (s.inc > 0 ? '<div class="rate-line">Savings rate <span class="' + (rate >= 20 ? "down" : "up") + '" style="font-weight:800">' + rate + '%</span> <span class="muted">(saved + left, out of income). Aim for 20% or more.</span></div>' +
           "<div>" + Object.entries(s.byInc).sort((a, b) => b[1].rmb - a[1].rmb).map(([cid, v]) => { const c = catById(cid); return '<div class="yrow">' + tile(c, "tile sm") + '<span class="name">' + esc(c.name) + "<small>" + esc(reasonsFor(v.items).filter((r) => r.label !== NO_REASON).slice(0, 2).map((r) => r.label).join(", ") || nOf(v.count, "entry", "entries")) + '</small></span><span class="pct">' + pct(v.rmb, s.inc) + '%</span><span class="amt inc-amt">+' + rmb0(v.rmb) + '<small class="usd">' + usd0(v.usd) + "</small></span></div>"; }).join("") + "</div>"
@@ -2125,7 +2142,7 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
         const change = prev.rmb > 0 ? (Math.abs(d) < 1 ? "same as last month" : '<span class="' + (d > 0 ? "up" : "down") + '">' + (d > 0 ? "▲ " : "▼ ") + rmb0(Math.abs(d)) + "</span> vs last month") : v.count + (v.count === 1 ? " entry" : " entries");
         const over = c.budget > 0 && v.rmb > c.budget;
         const bud = c.budget > 0 ? '<div class="bud"><div class="track"><div class="fill' + (over ? " over" : "") + '" style="width:' + Math.min((v.rmb / c.budget) * 100, 100) + "%;background:" + esc(c.color) + '"></div></div><div class="hint" style="font-size:12px;margin-top:4px">' + (over ? '<span class="up">' + rmb0(v.rmb - c.budget) + " over budget</span>" : rmb0(c.budget - v.rmb) + " left of " + rmb0(c.budget)) + "</div></div>" : "";
-        return '<details class="where"><summary>' + tile(c, "tile sm") + '<span class="name">' + esc(c.name) + "<small>" + change + '</small></span><span class="pct">' + pct(v.rmb, s.rmb) + '%</span><span class="amt out-amt">' + rmb0(v.rmb) + '<small class="usd">' + usd0(v.usd) + "</small></span>" + bud + "</summary>" +
+        return '<details class="where"><summary>' + tile(c, "tile sm") + '<span class="name">' + esc(c.name) + "<small>" + change + '</small></span><span class="pct">' + pct(v.rmb, s.rmb) + '%</span><span class="amt out-amt">' + rmb0(v.rmb) + '<small class="usd">' + usd0(v.usd) + "</small></span>" + (bud || '<span class="share" aria-hidden="true"><i style="width:' + (s.rmb > 0 ? Math.min((v.rmb / s.rmb) * 100, 100) : 0).toFixed(1) + "%;background:" + esc(c.color) + '"></i></span>') + "</summary>" +
           (() => { const rs = reasonsFor(v.items), top = rs.slice(0, 6), maxR = Math.max(1, ...top.map((x) => x.rmb));
             return '<ul class="reason-list" style="--c:' + esc(c.color) + '">' + top.map((x) => '<li><span class="r"><span class="rl' + (x.label === NO_REASON ? " muted" : "") + '">' + esc(x.label) + "</span><small>" + (x.n > 1 ? x.n + " times · " : "") + pct(x.rmb, v.rmb) + '% of ' + esc(c.name) + '</small><i class="rb" style="width:' + (x.rmb / maxR) * 100 + '%"></i></span><span class="ra"><b>' + rmb0(x.rmb) + '</b><small class="usd">' + usd0(x.usd) + "</small></span></li>").join("") +
               (rs.length > top.length ? '<li class="more">+ ' + (rs.length - top.length) + " more, smaller ones</li>" : "") + "</ul>"; })() +
@@ -2238,8 +2255,17 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
           '<div class="mrow" data-mgot-row hidden><span class="mlab" data-mgot-label>in</span><input class="input" inputmode="decimal" data-mgot aria-label="Amount received"></div><button type="button" class="btn small primary" data-wsave="move">Move</button><span class="hint" data-mnote hidden style="flex-basis:100%"></span></div>' : "") +
         "</div></details>";
     }).join("") + "</div>";
-    html += addWalletCardHTML();
+    // iPhone 17 Pro: two buttons in thumb reach; the add form stays closed until it is asked for
+    html += '<div class="wallet-acts">' + (ws.length > 1 ? '<button type="button" class="btn" id="wq-move">Move money</button>' : "") + '<button type="button" class="btn primary" id="wq-add">+ Add a wallet</button></div>';
+    html += '<div class="wa-more" id="wa-more">' + addWalletCardHTML() + "</div>";
     el.innerHTML = html;
+    $("wq-add").onclick = () => { $("wa-more").classList.add("open"); $("wa-name").focus(); $("wa-more").scrollIntoView({ block: "center" }); };
+    if ($("wq-move")) $("wq-move").onclick = () => {
+      const from = walletOf(defaultMethod()) || ws[0], d = Array.from(el.querySelectorAll("details.wallet")).find((x) => x.dataset.wid === from.id);
+      d.open = true;
+      d.querySelector('[data-wact="move"]').click();
+      d.scrollIntoView({ block: "start" });
+    };
     const t = $("w-total"); if (t) countUp(t, "w-total", total, rmb0);
     // each wallet's balance rolls to its new value (a move between wallets shows on both)
     el.querySelectorAll("details.wallet").forEach((d) => { const m = d.querySelector(".wbm"); if (m) rollNumber(m, m.textContent, { id: "wb-" + d.dataset.wid }); });
@@ -2442,7 +2468,7 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
     let html = '<div class="card stack"><div class="debt-totals">' +
       '<div><div class="lbl">Owed to you</div><div class="val g">' + rmb0(owedT) + '</div><small>' + open.filter((d) => d.dir === "owed").length + " open</small></div>" +
       '<div><div class="lbl">You owe</div><div class="val r">' + rmb0(oweT) + '</div><small>' + open.filter((d) => d.dir === "owe").length + " open</small></div>" +
-      '<div><div class="lbl">Net</div><div class="val' + (net > 0 ? " g" : net < 0 ? " r" : "") + '">' + (net > 0 ? "+" : "") + rmb0(net) + "</div><small>" + (net > 0 ? "in your favor" : net < 0 ? "you owe more" : "all even") + "</small></div></div>" +
+      '<div><div class="lbl">Net</div><div class="val' + (net > 0 ? " g" : net < 0 ? " r" : "") + '">' + (net > 0 ? "+" : "") + rmb0(net) + "</div><small>" + (net > 0 ? "in your favor" : net < 0 ? "you owe more" : "all even") + '</small><div class="usd net-usd">' + usd(Math.abs(net) / state.config.rate) + "</div></div></div>" +
       '<button type="button" class="btn primary big" id="debt-add" style="flex:none">+ Add a debt</button></div>';
 
     // group open debts by person, net amount per person
@@ -2696,7 +2722,27 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
     drawBills();
     $("s-msg").textContent = "";
     $("bk-last").textContent = state.config.lastBackupAt ? "Last backup " + new Date(state.config.lastBackupAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "No backup yet";
+    // the values beside each row on iPhone 17 Pro, where Settings is a short list that opens
+    const c = state.config, many = (n) => (n ? String(n) : "None");
+    $("sv-food").textContent = c.foodLimit > 0 ? rmb0(c.foodLimit) : "Off";
+    $("sv-limits").textContent = many(lc);
+    $("sv-rate").textContent = "¥" + $("s-rate").value + " = $1";
+    $("sv-bills").textContent = many((c.bills || []).length);
+    $("sv-cats").textContent = many(c.categories.length);
+    $("sv-incs").textContent = many(c.incomeCats.length);
+    $("v-settings").classList.remove("dirty");
     $("storage-line").textContent = state.mode === "db" ? "Your entries are saved in your Money Ledger account." : "Your entries are saved on this device only.";
+  }
+  // iPhone 17 Pro: a Settings card is one row; a tap on its title opens or closes it. Elsewhere cards are always open
+  // and .open changes nothing.
+  function bindSettingsRows() {
+    $("v-settings").addEventListener("click", (ev) => {
+      const head = ev.target.closest(".head"), card = head && head.closest(".card");
+      if (!card || card.dataset.set === "look") return;
+      card.classList.toggle("open");
+      // Save stays in view while something typed is not saved yet, even with its row closed
+      $("v-settings").classList.toggle("dirty", !!state.settingsDirty);
+    });
   }
   function drawCatRows() {
     const box = $("s-cats");
@@ -2969,7 +3015,9 @@ import { R, U, isInc, isSave, isSpend, isBiz, isOut, statsOf, bizYearOf, monthLi
     $("f-date").addEventListener("input", () => { updateMoreSummary(); updateShopWarn(); });
     $("f-note").addEventListener("input", updateMoreSummary);
     $("add-form").addEventListener("submit", submitForm);
-    $("fab").onclick = () => { if (state.view === "debts") { openDebtSheet(null); return; } resetForm(); openSheet(); };
+    $("fab").onclick = () => { resetForm(); openSheet(); };
+    $("f-cats-all").onclick = () => showAllCats(!$("f-cats").classList.contains("all"));
+    bindSettingsRows();
     $("debt-form").addEventListener("submit", saveDebt);
     $("dsheet-close").onclick = closeDebtSheet;
     $("d-dir").querySelectorAll("button").forEach((b) => (b.onclick = () => setDebtDir(b.dataset.dir)));

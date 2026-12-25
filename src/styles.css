@@ -91,6 +91,16 @@
   --limtop-ai: stretch;
   --limring-order: 2;
   --limring-center-d: none;
+  /* iPhone 17 Pro block at the end of this file */
+  --p17-sum-cols: minmax(0, 1fr);
+  --p17-food-area: auto / 1 / auto / -1;
+  --p17-food-d: grid;
+  --p17-ring-d: contents;
+  --p17-t-d: contents;
+  --p17-big: 50px;
+  --p17-tile: 32px;
+  --p17-corner: #000;
+  --p17-set-gap: 0px;
   --f: "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
   --r: 22px;
 }
@@ -104,7 +114,7 @@
     --tab-on: var(--accent); --tab-pill: var(--accent-soft); --tile-mix: 13%; --tile-edge: 18%; --big-weight: 800;
     --fab-shadow: 0 10px 28px rgba(10,10,20,.25); --flat-bg: var(--surface); --flat-r: initial; --flat-px: initial; --flat-rule: 0 solid transparent; --on-good: #fff; --on-bad: #fff;
     --fill: var(--surface-2); --edge: none; --pill-bg: var(--surface); --track: var(--surface-2); --cell: var(--surface-2); --tint-bg: var(--accent-soft); --panel-bg: var(--surface-2); --panel-r: initial; --panel-px: initial; --bad-bg: var(--bad-soft); --good-bg: var(--good-soft); --bad-ink: initial; --banner-ink: initial; --seg-tint: initial; --ci-mix: initial; --tile-ink: initial; --data-filter: initial; --line-fill: initial; --logo-bg: initial; --logo-dot: initial; --logo-shadow: initial; --avatar-ink: initial; --avatar-mix: initial; --primary: initial; --on-primary: initial; --chip-ring: initial; --sel-bar: initial; --sel-ghost: initial; --in-bd: transparent; --in-focus-bd: var(--accent); --in-r: initial; --in-px: initial;
-    --ring-svg-d: initial; --ring-line-d: none; --ring-w: initial; --ring-h: initial; --ring-pos: initial; --ring-dir: initial; --ring-ai: initial; --ring-gap: initial; --ring-v: initial; --ring-vm: initial; --ring-vl: initial; --ring-s: initial; --limtop-dir: initial; --limtop-ai: initial; --limring-order: initial; --limring-center-d: initial;
+    --ring-svg-d: initial; --ring-line-d: none; --ring-w: initial; --ring-h: initial; --ring-pos: initial; --ring-dir: initial; --ring-ai: initial; --ring-gap: initial; --ring-v: initial; --ring-vm: initial; --ring-vl: initial; --ring-s: initial; --limtop-dir: initial; --limtop-ai: initial; --limring-order: initial; --limring-center-d: initial; --p17-sum-cols: minmax(0, 1fr) auto; --p17-food-area: 1 / 2 / span 3 / 3; --p17-food-d: flex; --p17-ring-d: block; --p17-t-d: block; --p17-big: 40px; --p17-tile: 44px; --p17-corner: transparent; --p17-set-gap: 8px;
     color-scheme: dark;
   }
 }
@@ -117,7 +127,7 @@
   --tab-on: var(--accent); --tab-pill: var(--accent-soft); --tile-mix: 13%; --tile-edge: 18%; --big-weight: 800;
   --fab-shadow: 0 10px 28px rgba(10,10,20,.25); --flat-bg: var(--surface); --flat-r: initial; --flat-px: initial; --flat-rule: 0 solid transparent; --on-good: #fff; --on-bad: #fff;
   --fill: var(--surface-2); --edge: none; --pill-bg: var(--surface); --track: var(--surface-2); --cell: var(--surface-2); --tint-bg: var(--accent-soft); --panel-bg: var(--surface-2); --panel-r: initial; --panel-px: initial; --bad-bg: var(--bad-soft); --good-bg: var(--good-soft); --bad-ink: initial; --banner-ink: initial; --seg-tint: initial; --ci-mix: initial; --tile-ink: initial; --data-filter: initial; --line-fill: initial; --logo-bg: initial; --logo-dot: initial; --logo-shadow: initial; --avatar-ink: initial; --avatar-mix: initial; --primary: initial; --on-primary: initial; --chip-ring: initial; --sel-bar: initial; --sel-ghost: initial; --in-bd: transparent; --in-focus-bd: var(--accent); --in-r: initial; --in-px: initial;
-  --ring-svg-d: initial; --ring-line-d: none; --ring-w: initial; --ring-h: initial; --ring-pos: initial; --ring-dir: initial; --ring-ai: initial; --ring-gap: initial; --ring-v: initial; --ring-vm: initial; --ring-vl: initial; --ring-s: initial; --limtop-dir: initial; --limtop-ai: initial; --limring-order: initial; --limring-center-d: initial;
+  --ring-svg-d: initial; --ring-line-d: none; --ring-w: initial; --ring-h: initial; --ring-pos: initial; --ring-dir: initial; --ring-ai: initial; --ring-gap: initial; --ring-v: initial; --ring-vm: initial; --ring-vl: initial; --ring-s: initial; --limtop-dir: initial; --limtop-ai: initial; --limring-order: initial; --limring-center-d: initial; --p17-sum-cols: minmax(0, 1fr) auto; --p17-food-area: 1 / 2 / span 3 / 3; --p17-food-d: flex; --p17-ring-d: block; --p17-t-d: block; --p17-big: 40px; --p17-tile: 44px; --p17-corner: transparent; --p17-set-gap: 8px;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -802,7 +812,7 @@ main { padding-block: 0 110px; }
   body.sheet-open .fab svg { transform: rotate(135deg); }
   .scrim { -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
   .scrim:not([hidden]) { animation: fade .34s ease-out; }
-  #add-form > :nth-child(-n+10), #add-form > .form-actions { animation: rowIn .46s cubic-bezier(.22, .8, .24, 1) backwards; animation-delay: .08s; }
+  #add-form > :nth-child(-n+10), #add-form > .form-foot { animation: rowIn .46s cubic-bezier(.22, .8, .24, 1) backwards; animation-delay: .08s; }
   #add-form > :nth-child(2) { animation-delay: .11s; }
   #add-form > :nth-child(3) { animation-delay: .14s; }
   #add-form > :nth-child(4) { animation-delay: .17s; }
@@ -1184,4 +1194,184 @@ select.input { padding-right: 34px; background-image: url("data:image/svg+xml,%3
   .fab { bottom: calc(79px + env(safe-area-inset-bottom, 0px) - var(--bar-gap, 0px)); }
   .toast { bottom: calc(149px + env(safe-area-inset-bottom, 0px)); }
   #f-amount, #d-amount { font-size: 48px; }
+}
+
+/* ===== iPhone 17 Pro (402 wide; the 16 Pro has the same screen) =====
+   Hooks for it in the shared markup. They are hidden here, so every other phone and Windows look as before. */
+.cats-all, .mi, .food-hero, .wallet-acts, .net-usd, .share, .set-group, .set-val { display: none; }
+.food-mini .t i { font-style: normal; }
+
+/* iPhone 16 (393), the big iPhones (430+) and every Android phone are outside this. */
+@media (min-width: 396px) and (max-width: 419px) {
+  :root[data-os="ios"] {
+    .wrap { padding-left: max(18px, env(safe-area-inset-left, 0px)); padding-right: max(18px, env(safe-area-inset-right, 0px)); }
+    .month-switch { margin-right: -10px; }
+    .list-title { font-size: 18px; }
+
+    /* Bottom bar: three tabs, the +, three tabs. The + no longer floats over the amounts, and it is there on every screen. */
+    .tabs { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); padding: 6px; }
+    .tabs button { font-size: 11px; gap: 3px; padding: 5px 0; min-height: 50px; }
+    #t-debts { grid-column: 5; }
+    .fab { left: 50%; right: auto; margin-left: -26px; width: 52px; height: 52px; bottom: calc(5px + env(safe-area-inset-bottom, 0px) - var(--bar-gap, 0px)); box-shadow: none; }
+    .fab svg { width: 26px; height: 26px; }
+    main { padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
+    .toast { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+
+    /* Home: the money, then today's food limit on its own line (dark: the ring beside it), then the wallets in two columns */
+    .summary { position: relative; grid-template-columns: var(--p17-sum-cols); gap: 0 14px; padding-top: 12px; }
+    .summary > div:first-child { display: contents; }
+    .summary > div:first-child > * { grid-column: 1; }
+    .summary .big { font-size: var(--p17-big); line-height: 1.08; }
+    .summary .usd-line { font-size: 16px; }
+    .food-mini { grid-area: var(--p17-food-area); display: var(--p17-food-d); grid-template-columns: minmax(0, 1fr) auto auto; gap: 7px 4px; align-items: baseline; text-align: left; padding-top: 16px; order: 1; }
+    .food-mini .ring { display: var(--p17-ring-d); }
+    .food-mini .center { grid-area: 1 / 2; }
+    .food-mini .ring-line { grid-area: 2 / 1 / 3 / -1; margin: 0; height: 4px; }
+    .food-mini .t { display: var(--p17-t-d); text-align: center; }
+    .food-mini .t br { display: none; }
+    .food-mini .t span { display: block; font-size: 13px; }
+    .food-mini .t span:first-child { grid-area: 1 / 1; justify-self: start; }
+    .food-mini .t span:last-child { grid-area: 1 / 3; }
+    .ring.over ~ .t i { display: none; }
+    .summary > div:first-child > .money-split { grid-column: 1 / -1; order: 2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 24px; padding: 14px 0 0; margin: 0; }
+    .money-split span { display: flex; justify-content: space-between; gap: 8px; min-width: 0; white-space: nowrap; }
+
+    /* Entries */
+    .toolbar { margin: 8px 0 2px; }
+    .toolbar .icon-btn:last-of-type { margin-right: -10px; }
+    .tile:not(.sm) { width: var(--p17-tile); }
+    .tile:not(.sm) svg { width: 24px; height: 24px; }
+    .entry { grid-template-columns: var(--p17-tile) minmax(0, 1fr) auto; padding: 9px 8px; }
+    .entry .reason, .entry .amt .main { font-size: 16px; }
+    .entry .meta, .entry .amt .alt, .day-head { font-size: 13px; }
+
+    /* Report */
+    .mode-row .seg, .scope-bar .seg { display: flex; flex: 1 1 100%; }
+    .mode-row .seg button, .scope-bar .seg button { flex: 1 1 0; min-height: 44px; padding-inline: 4px; }
+    .report-hero { padding-block: 10px 16px; }
+    .report-hero .total { font-size: 44px; font-weight: var(--big-weight); }
+    #v-report[data-mode="month"] {
+      > * { order: 5; }
+      > .scope-bar, > .mode-row { order: 0; }
+      > .report-hero { order: 1; }
+      > .flow-card { order: 2; }
+      > .lc-card { order: 3; }
+      > .report-grid { order: 4; }
+      .flow-card > .head, .flow-card .flow > :nth-child(2) { display: none; }
+      .flow-card .flow { grid-template-columns: repeat(3, auto); justify-content: space-between; }
+      .flow-card .flow .val { font-size: 17px; }
+      .report-grid .donut-wrap { display: none; }
+      .where { border-top: 0; }
+      .where .share { display: block; grid-column: 2 / -1; height: 4px; margin-top: -6px; border-radius: 999px; background: var(--track); overflow: hidden; }
+      .where .share i { display: block; height: 100%; border-radius: 999px; filter: var(--data-filter, none); }
+    }
+
+    /* Wallets */
+    .wtotal .big, .food-hero .big { font-size: 50px; font-weight: var(--big-weight); line-height: 1.08; letter-spacing: -0.045em; }
+    .wtotal .legend2 { display: none; }
+    .wallet { border-top: 0; border-bottom: 1px solid var(--line); }
+    .wallet:last-of-type { border-bottom: 0; }
+    .wallet > summary { grid-template-columns: var(--p17-tile) minmax(0, 1fr) auto; padding: 13px 0; }
+    .wallet .wname { font-size: 16px; }
+    .wallet .wsub { font-size: 13px; }
+    .wallet-acts { display: flex; gap: 10px; }
+    .wallet-acts .btn { flex: 1 1 0; min-height: 50px; white-space: nowrap; }
+    .wa-more:not(.open) { display: none; }
+
+    /* Limits */
+    .food-hero { display: block; }
+    .food-hero .usd-line { font-size: 16px; margin: 3px 0 14px; }
+    .food-hero .fh-row { display: flex; justify-content: space-between; gap: 12px; padding-top: 8px; font-size: 13px; color: var(--muted); }
+    .food-card > .head, .food-card > .lim-top { display: none; }
+    .lim-head .btn { background: transparent; box-shadow: none; color: var(--accent); padding: 0; min-width: 44px; text-align: right; }
+    #lim-add { background: transparent; color: var(--accent); padding: 0; font-size: 15px; }
+    .lim-days { height: 136px; }
+    .lim-days .ld-v, .lim-days .ld-l { font-size: 12px; }
+
+    /* Debts: the net first, the two sides under it, and the button at the bottom */
+    #v-debts > .card:first-child:has(.debt-totals) { display: contents; }
+    .debt-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 24px; background: var(--flat-bg); border-radius: var(--flat-r, 20px); padding: 12px var(--flat-px, 18px) 20px; border-bottom: var(--flat-rule); }
+    .debt-totals > :nth-child(3) { order: -1; grid-column: 1 / -1; }
+    .debt-totals > :nth-child(3) .val { font-size: 50px; font-weight: var(--big-weight); line-height: 1.08; letter-spacing: -0.045em; }
+    .debt-totals .lbl, .debt-totals small { font-size: 13px; }
+    .net-usd { display: block; font-size: 16px; margin-top: 3px; }
+    #debt-add { order: 9; }
+
+    /* Settings: a short list. A row opens on a tap; Save shows while something it saves is open */
+    #v-settings { gap: 0; }
+    .settings-grid { display: contents; }
+    .set-group { display: block; padding: 22px 0 2px; font-size: 13px; font-weight: 700; color: var(--muted); }
+    #v-settings .card { gap: 12px; padding-block: 0; margin-bottom: var(--p17-set-gap); border-bottom: 1px solid var(--line); }
+    #v-settings .card:not(.open, [data-set="look"]) > :not(.head) { display: none; }
+    #v-settings .card.open { padding-bottom: 20px; }
+    #v-settings .card:not([data-set="look"]) > .head { min-height: 50px; margin: 0; flex-wrap: nowrap; align-items: center; gap: 8px; cursor: pointer; }
+    #v-settings .head h2 { margin-right: auto; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; }
+    #v-settings .head :is(.hint, .set-val) { display: block; font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #v-settings .head .set-val ~ .hint { display: none; }
+    #v-settings .card:not([data-set="look"]) > .head::after { content: ""; flex: none; width: 8px; height: 8px; margin: 0 3px 0 4px; border: solid var(--muted); border-width: 2px 2px 0 0; transform: rotate(45deg); transition: transform var(--t-mid) var(--ease-out); }
+    #v-settings .card.open > .head::after { transform: rotate(135deg); }
+    #v-settings [data-set="look"] { order: 0; padding-block: 12px 0; border-bottom: 0; gap: 8px; }
+    #v-settings [data-set="look"] h2 { font-size: 13px; font-weight: 700; color: var(--muted); }
+    #v-settings [data-set="look"] .hint { display: none; }
+    #s-theme { display: flex; align-self: stretch !important; }
+    #s-theme button { flex: 1 1 0; min-height: 44px; }
+    [data-set="money"] { order: 10; } [data-set="food"] { order: 11; } #rate-card { order: 12; } [data-set="bills"] { order: 13; } [data-set="cats"] { order: 14; }
+    [data-set="incs"] { order: 15; } [data-set="limits"] { order: 16; } #tax-card { order: 17; } #mode-card { order: 18; } [data-set="save"] { order: 19; }
+    [data-set="safety"] { order: 20; } #acct-card { order: 21; } #lock-card { order: 22; } [data-set="backup"] { order: 23; }
+    [data-set="app"] { order: 30; } #install-card { order: 31; } [data-set="download"] { order: 32; } [data-set="version"] { order: 33; }
+    [data-set="save"] { display: none; position: sticky; z-index: 4; bottom: calc(62px + env(safe-area-inset-bottom, 0px) - var(--bar-gap, 0px)); padding: 10px 0; background: var(--bg); }
+    #v-settings:is(.dirty, :has(.card.open :is(#s-food, #s-rate, #s-tax, #s-cats, #s-incs))) [data-set="save"] { display: flex; }
+    #s-save { flex: 1 1 100%; min-height: 50px; }
+
+    /* Add form: everything in one view, Save always at the bottom */
+    #sheet { padding-inline: 18px; padding-bottom: 0; scroll-padding-bottom: calc(100px + env(safe-area-inset-bottom, 0px)); }
+    #add-form { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px 8px; align-items: start; }
+    #add-form > * { grid-column: 1 / -1; min-width: 0; }
+    #add-form > #f-type { grid-column: 1 / span 3; }
+    #add-form > .scope-row { grid-column: 4 / span 3; }
+    #add-form .scope-row .hint { display: none; }
+    #add-form :is(.type-seg, .scope-seg) { display: flex; flex: 1 1 100%; padding: 3px; }
+    #add-form :is(.type-seg, .scope-seg) button { flex: 1 1 0; min-height: 44px; padding: 0 4px; font-size: 13.5px; }
+    /* one round ¥ / $ button: the other currency lies over it, unseen, so a tap switches */
+    #sheet .amount-line { gap: 10px; }
+    #sheet .amount-line .cur-toggle { width: 48px; height: 48px; padding: 0; box-shadow: none; background: transparent; }
+    #sheet .amount-line .cur-toggle .glide-pill { display: none; }
+    #sheet .amount-line .cur-toggle button { position: absolute; inset: 0; width: 48px; height: 48px; font-size: 21px; }
+    #sheet .amount-line .cur-toggle button[aria-pressed="true"] { background: var(--primary, var(--ink)); color: var(--on-primary, var(--bg)); }
+    #sheet .amount-line .cur-toggle button[aria-pressed="false"] { opacity: 0; z-index: 2; }
+    #f-amount { font-size: 52px; line-height: 1.1; }
+    #add-form > .convert { grid-column: 1 / span 4; margin: 0; line-height: 24px; }
+    #add-form > .fee-block { grid-column: 5 / -1; }
+    #add-form > .fee-block:has(#f-fee-row:not([hidden])) { grid-column: 1 / -1; }
+    #f-fee-add { align-self: flex-end; margin: -10px 0; white-space: nowrap; }
+    .favs { margin: 0 -18px; }
+    .favs .cap { display: none; }
+    .favs .chips { padding: 0 18px; }
+    .favs .chip { min-height: 44px; }
+    /* sections: an icon grid, the most used first */
+    #add-form .field { position: relative; }
+    .cats-all:not([hidden]) { display: inline-flex; position: absolute; top: -12px; right: 0; font-size: 14px; }
+    #f-cats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin-inline: -6px; }
+    #f-cats .chip { order: var(--o); flex-direction: column; justify-content: center; gap: 4px; min-height: 66px; padding: 6px 2px; border-radius: 16px; background: transparent; box-shadow: none; font-size: 12.5px; font-weight: 700; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
+    #f-cats:not(.all) .chip.rest:not([aria-pressed="true"]) { display: none; }
+    #f-cats .ci { width: 24px; height: 24px; background: transparent; }
+    #f-cats .ci svg { width: 24px; height: 24px; }
+    #f-cats .chip[aria-pressed="true"], #f-method .chip[aria-pressed="true"] { background: var(--accent-soft); color: var(--ink); }
+    #f-cats .chip .ci, #f-method .chip .ci { background: transparent; color: var(--tile-ink, var(--c)); }
+    #f-cats .glide-pill, #f-method .glide-pill { display: none; }
+    #f-method .mi { display: grid; margin-left: -4px; }
+    #f-method .mi svg { width: 18px; height: 18px; }
+    #smart { order: 50; }
+    #f-repeat { order: 60; }
+    .form-foot { order: 99; position: sticky; bottom: 0; z-index: 3; margin-inline: -18px; padding: 10px 18px calc(12px + env(safe-area-inset-bottom, 0px)); gap: 10px; background: var(--surface); border-top: 1px solid var(--line); }
+    &.kb-open .form-foot { padding-bottom: 10px; }
+    /* with the keyboard up a limit warning would cover the form, so it scrolls with it */
+    &.kb-open .form-foot:has(.shop-warn:not([hidden])) { position: static; }
+    #f-submit[data-amt]:not([data-amt=""], .saved)::after { content: "\00a0" attr(data-amt); }
+  }
+  :root[data-os="ios"]:not(.kb-open) .fab[hidden] { display: grid !important; }
+}
+/* Home Screen app: the page starts with round corners under the black strip, so the strip reads as one shape with the Dynamic Island */
+@media (min-width: 396px) and (max-width: 419px) and (display-mode: standalone) {
+  :root[data-os="ios"] body::after { content: ""; position: fixed; z-index: 25; top: env(safe-area-inset-top, 0px); left: 0; right: 0; height: 26px; border-radius: 26px 26px 0 0; box-shadow: 0 0 0 26px var(--p17-corner); clip-path: inset(0); pointer-events: none; }
 }
